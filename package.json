@@ -1,0 +1,21 @@
+{
+  "name": "restoria-ingest",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local, standalone discovery/ingestion tool for Restoria (plan 02) — never deployed, never public.",
+  "type": "module",
+  "scripts": {
+    "worker": "tsx src/worker.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11",
+    "playwright": "^1"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7",
+    "@types/node": "^24",
+    "tsx": "^4",
+    "typescript": "^7"
+  }
+}

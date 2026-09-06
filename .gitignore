@@ -1,0 +1,7 @@
+# Local SQLite DB (plan 02 §4/§6) — never committed.
+node_modules/
+*.sqlite
+*.sqlite3
+
+# Encrypted Playwright session storage (throwaway accounts, plan 02 §2) —
+# exact path/name decided by p02-03; add it here once that lands.
