@@ -10,20 +10,21 @@ the sibling `Restoria` repo's (git-excluded, local-only) `plans/` folder for the
 
 ```
 src/
-  adapters/            # one per source, same interface — filled in by p02-05/p02-06
+  adapters/            # one per source, same interface
   core/
     SourceAdapter.ts   # discover(area,vertical) / scrape(target) / detectWebsite(target)
-    canonical.ts       # CanonicalBusiness (+ vertical-tagged catalog) — shared with templates
+    canonical.ts       # CanonicalBusiness (+ vertical-tagged catalog + content.json mapping)
     browser.ts         # Playwright sessions, pacing, backoff, circuit-breaker
     dedupe.ts          # idempotency keys, upsert
     images.ts          # download + normalize (template sharp sizes)
+    detect-website.ts  # NONE/MAYBE/HAS website-verdict heuristic
   db/                  # local SQLite schema + queries
   worker.ts            # drains scrape_jobs one at a time, sleeps
 playwright.config.ts
 ```
 
 Every `core/` module, `db/`, and all nine `adapters/*.ts` are filled in (p02-02 through
-p02-06); only `worker.ts` is still a placeholder stub — see its own docblock (`p02-07`).
+p02-08); only `worker.ts` is still a placeholder stub — see its own docblock (`p02-07`).
 
 ## Principles (plan 02 §2)
 

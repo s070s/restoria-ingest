@@ -1,33 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { classifyWebsiteCandidate, extractFollowerCount, parseCompactNumber } from "./_shared.js";
+import { extractFollowerCount, parseCompactNumber } from "./_shared.js";
 
-test("classifyWebsiteCandidate: null/missing is MAYBE, never NONE", () => {
-  assert.equal(classifyWebsiteCandidate(null).verdict, "MAYBE");
-  assert.equal(classifyWebsiteCandidate(undefined).verdict, "MAYBE");
-});
-
-test("classifyWebsiteCandidate: an unparseable URL is MAYBE", () => {
-  assert.equal(classifyWebsiteCandidate("not a url").verdict, "MAYBE");
-});
-
-test("classifyWebsiteCandidate: aggregator/social/builder domains are NONE", () => {
-  assert.equal(
-    classifyWebsiteCandidate("https://www.e-food.gr/delivery/ilioupoli/x-1").verdict,
-    "NONE",
-  );
-  assert.equal(classifyWebsiteCandidate("https://wolt.com/en/grc/venue/x").verdict, "NONE");
-  assert.equal(classifyWebsiteCandidate("https://www.instagram.com/handle/").verdict, "NONE");
-  assert.equal(classifyWebsiteCandidate("https://www.facebook.com/handle/").verdict, "NONE");
-  assert.equal(classifyWebsiteCandidate("https://sites.business.site/").verdict, "NONE");
-  assert.equal(classifyWebsiteCandidate("https://linktr.ee/handle").verdict, "NONE");
-});
-
-test("classifyWebsiteCandidate: a distinct owned domain is HAS", () => {
-  const result = classifyWebsiteCandidate("https://www.example-clinic.gr/");
-  assert.equal(result.verdict, "HAS");
-  assert.match(result.reason, /example-clinic\.gr/);
-});
+// classifyWebsiteCandidate's own tests live in core/detect-website.test.ts
+// now that the classifier itself moved there (p02-08).
 
 test("parseCompactNumber handles plain, comma, and K/M suffixes", () => {
   assert.equal(parseCompactNumber("877"), 877);

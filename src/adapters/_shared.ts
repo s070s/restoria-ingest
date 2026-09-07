@@ -1,73 +1,13 @@
 /**
- * Heuristics shared by more than one adapter (plan 02 §3/§6) — kept out of
- * any single adapter file so `google.ts`'s own website-field check and
- * `instagram.ts`/`facebook.ts`/`tiktok.ts`'s link-in-bio check apply the
- * exact same "is this an aggregator or a real owned domain" judgment,
- * rather than three slightly different reimplementations drifting apart.
+ * Heuristics shared by more than one adapter (plan 02 §3) — kept out of
+ * any single adapter file. The website-verdict classifier itself now
+ * lives in `core/detect-website.ts` (p02-08 — it's consumed outside the
+ * adapters too); re-exported here so existing adapter imports don't need
+ * to change.
  */
 
-import type { WebsiteVerdict } from "../core/canonical.js";
-
-/**
- * Hosts that are never a business's *own* website, no matter which source
- * reports them as "the website" (plan 02 §6): delivery aggregators, social
- * profiles, link-in-bio tools, and Google's own free site builder
- * (`business.site`) and short-link domains. Re-verify this list stays
- * current per plan 02 §9 — aggregators rename/relaunch.
- */
-const AGGREGATOR_HOSTS = [
-  "e-food.gr",
-  "wolt.com",
-  "instagram.com",
-  "facebook.com",
-  "fb.com",
-  "m.me",
-  "tiktok.com",
-  "linktr.ee",
-  "bio.link",
-  "linkin.bio",
-  "business.site",
-  "doctoranytime.gr",
-  "xo.gr",
-  "vrisko.gr",
-  "g.page",
-  "goo.gl",
-];
-
-export interface WebsiteCandidateVerdict {
-  verdict: WebsiteVerdict;
-  reason: string;
-}
-
-/**
- * Classify a single "candidate website" URL — Google's `website` field, a
- * social bio link, whatever a source reports as *the* site (plan 02 §6).
- * `null`/unparseable is `MAYBE`, never `NONE`: absence of a signal is not
- * evidence of absence, and storing a false `NONE` wrongly treats a real
- * business as a prospect.
- */
-export function classifyWebsiteCandidate(url: string | null | undefined): WebsiteCandidateVerdict {
-  if (!url) {
-    return {
-      verdict: "MAYBE",
-      reason: "no website field/link found — inconclusive without further signals",
-    };
-  }
-  let host: string;
-  try {
-    host = new URL(url).hostname.toLowerCase().replace(/^www\./, "");
-  } catch {
-    return { verdict: "MAYBE", reason: `"${url}" is not a parseable URL` };
-  }
-  const isAggregator = AGGREGATOR_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
-  if (isAggregator) {
-    return {
-      verdict: "NONE",
-      reason: `"${host}" is an aggregator/social/builder domain, not an owned website`,
-    };
-  }
-  return { verdict: "HAS", reason: `"${host}" is a distinct owned domain` };
-}
+export { classifyWebsiteCandidate } from "../core/detect-website.js";
+export type { WebsiteCandidateVerdict } from "../core/detect-website.js";
 
 /** "122K" / "3,799" / "877" -> 122000 / 3799 / 877. `null` for anything
  * that doesn't parse as a plain or K/M-suffixed count. */
