@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "better-sqlite3": "^11",
-    "playwright": "^1"
+    "playwright": "^1",
+    "sharp": "^0.35.4"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7",

@@ -22,9 +22,8 @@ src/
 playwright.config.ts
 ```
 
-`core/SourceAdapter.ts`, `core/canonical.ts`, `core/browser.ts`, and `db/` are filled in
-(p02-02/p02-03); `adapters/`, `dedupe.ts`, `images.ts`, and `worker.ts` are still placeholder
-stubs — see each one's own docblock for which `plans/todos/p02-*` fills it in.
+Every `core/` module, `db/`, and all nine `adapters/*.ts` are filled in (p02-02 through
+p02-06); only `worker.ts` is still a placeholder stub — see its own docblock (`p02-07`).
 
 ## Principles (plan 02 §2)
 
@@ -42,6 +41,8 @@ npx playwright install chromium
 ## Test
 
 ```bash
-npm test        # node:test via tsx — unit tests only, no real network/browser
+npm test        # node:test via tsx — no live network, but adapter extractor
+                 # tests do launch a real headless Chromium against fixture HTML
+                 # (page.setContent, no navigation) for parity with production
 npm run typecheck
 ```
