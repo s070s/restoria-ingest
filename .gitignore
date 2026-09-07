@@ -3,5 +3,11 @@ node_modules/
 *.sqlite
 *.sqlite3
 
-# Encrypted Playwright session storage (throwaway accounts, plan 02 §2) —
-# exact path/name decided by p02-03; add it here once that lands.
+# Playwright persistent-profile directories (throwaway accounts, plan 02 §2).
+# `core/browser.ts`'s `SessionOptions.profileDir` takes the root path from
+# the caller (worker.ts/adapters, p02-05/06/07 decide the concrete default),
+# so there is no fixed folder name to list here yet; encryption at rest is
+# via Windows NTFS EFS (`ensureProfileDirEncrypted`), not a gitignored
+# location. Add the concrete path once a default lands.
+.profiles/
+*.profile/

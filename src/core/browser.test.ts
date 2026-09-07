@@ -1,0 +1,132 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  CircuitBreaker,
+  DEFAULT_PACING,
+  detectBlockSignal,
+  jitteredDelayMs,
+  SourceQueue,
+  withOccasionalLongPause,
+} from "./browser.js";
+
+test("jitteredDelayMs stays within the given range", () => {
+  const range = { minMs: 1000, maxMs: 2000 };
+  for (let i = 0; i < 50; i++) {
+    const delay = jitteredDelayMs(range, Math.random);
+    assert.ok(delay >= range.minMs && delay <= range.maxMs, `${delay} out of [${range.minMs}, ${range.maxMs}]`);
+  }
+});
+
+test("jitteredDelayMs is exact at the rng's extremes", () => {
+  const range = { minMs: 1000, maxMs: 2000 };
+  assert.equal(jitteredDelayMs(range, () => 0), 1000);
+  assert.equal(jitteredDelayMs(range, () => 1), 2000);
+});
+
+test("withOccasionalLongPause draws from the base range when rng clears the long-pause chance", () => {
+  const delay = withOccasionalLongPause(DEFAULT_PACING, DEFAULT_PACING.betweenActions, () => 0.999);
+  assert.ok(
+    delay >= DEFAULT_PACING.betweenActions.minMs && delay <= DEFAULT_PACING.betweenActions.maxMs,
+  );
+});
+
+test("withOccasionalLongPause draws from the long-pause range when rng is under the chance threshold", () => {
+  const delay = withOccasionalLongPause(DEFAULT_PACING, DEFAULT_PACING.betweenActions, () => 0);
+  assert.ok(delay >= DEFAULT_PACING.longPause.minMs && delay <= DEFAULT_PACING.longPause.maxMs);
+});
+
+test("detectBlockSignal flags a 429 status", () => {
+  assert.equal(detectBlockSignal({ status: 429 }), "http429");
+});
+
+test("detectBlockSignal flags CAPTCHA / unusual-traffic body text, case-insensitively", () => {
+  assert.equal(detectBlockSignal({ bodyText: "Please solve this CAPTCHA" }), "captcha");
+  assert.equal(detectBlockSignal({ bodyText: "Our systems detected UNUSUAL TRAFFIC" }), "unusual_traffic");
+});
+
+test("detectBlockSignal returns null for an ordinary response", () => {
+  assert.equal(detectBlockSignal({ status: 200, bodyText: "ok" }), null);
+  assert.equal(detectBlockSignal({}), null);
+});
+
+test("CircuitBreaker trips on a simulated 429 and stays open until the cooldown elapses", () => {
+  const breaker = new CircuitBreaker({ cooldownMs: 60_000 });
+  const now = new Date("2026-01-01T00:00:00Z");
+  const signal = detectBlockSignal({ status: 429 });
+  assert.equal(signal, "http429");
+
+  breaker.trip("google", signal!, now);
+  assert.equal(breaker.isOpen("google", now), true);
+  assert.equal(breaker.isOpen("google", new Date(now.getTime() + 30_000)), true);
+  assert.equal(breaker.isOpen("google", new Date(now.getTime() + 60_001)), false);
+});
+
+test("CircuitBreaker is per-source — tripping one source leaves another closed", () => {
+  const breaker = new CircuitBreaker({ cooldownMs: 60_000 });
+  const now = new Date("2026-01-01T00:00:00Z");
+  breaker.trip("google", "http429", now);
+  assert.equal(breaker.isOpen("efood", now), false);
+});
+
+test("CircuitBreaker.reset immediately closes the breaker", () => {
+  const breaker = new CircuitBreaker({ cooldownMs: 60_000 });
+  const now = new Date("2026-01-01T00:00:00Z");
+  breaker.trip("efood", "captcha", now);
+  assert.equal(breaker.isOpen("efood", now), true);
+  breaker.reset("efood");
+  assert.equal(breaker.isOpen("efood", now), false);
+});
+
+test("CircuitBreaker calls onTrip with the source, reason, and resume time", () => {
+  const calls: Array<[string, string, Date]> = [];
+  const breaker = new CircuitBreaker({
+    cooldownMs: 1000,
+    onTrip: (source, reason, resumeAt) => calls.push([source, reason, resumeAt]),
+  });
+  const now = new Date("2026-01-01T00:00:00Z");
+  breaker.trip("vrisko", "unusual_traffic", now);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0][0], "vrisko");
+  assert.deepEqual(calls[0][1], "unusual_traffic");
+  assert.equal(calls[0][2].toISOString(), new Date(now.getTime() + 1000).toISOString());
+});
+
+test("SourceQueue serializes tasks on the same key in submission order", async () => {
+  const queue = new SourceQueue();
+  const order: number[] = [];
+  const a = queue.run("google", async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    order.push(1);
+  });
+  const b = queue.run("google", async () => {
+    order.push(2);
+  });
+  await Promise.all([a, b]);
+  assert.deepEqual(order, [1, 2]);
+});
+
+test("SourceQueue does not serialize tasks across different keys", async () => {
+  const queue = new SourceQueue();
+  const order: string[] = [];
+  const slow = queue.run("google", async () => {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    order.push("google");
+  });
+  const fast = queue.run("efood", async () => {
+    order.push("efood");
+  });
+  await Promise.all([slow, fast]);
+  assert.deepEqual(order, ["efood", "google"]);
+});
+
+test("SourceQueue propagates a task's rejection without wedging later tasks on the same key", async () => {
+  const queue = new SourceQueue();
+  await assert.rejects(
+    queue.run("google", async () => {
+      throw new Error("boom");
+    }),
+    /boom/,
+  );
+  const result = await queue.run("google", async () => "still works");
+  assert.equal(result, "still works");
+});

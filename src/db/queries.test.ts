@@ -1,0 +1,118 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { openDatabase } from "./index.js";
+import {
+  findBusinessByPlaceId,
+  listBusinessSources,
+  listCatalogItems,
+  upsertBusiness,
+  upsertBusinessSource,
+  upsertCatalogItem,
+} from "./queries.js";
+
+function withTempDb<T>(run: (db: ReturnType<typeof openDatabase>) => T): T {
+  const dir = mkdtempSync(path.join(tmpdir(), "restoria-ingest-test-"));
+  const db = openDatabase(path.join(dir, "test.sqlite"));
+  try {
+    return run(db);
+  } finally {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("schema round-trip: insert a business + source + catalog item, read them back", () => {
+  withTempDb((db) => {
+    const businessId = upsertBusiness(db, {
+      vertical: "restaurant",
+      placeId: "place-123",
+      name: "Ο Υμηττός",
+      nameNorm: "o ymittos",
+      area: "Ηλιούπολη",
+      city: "Αθήνα",
+    });
+
+    upsertBusinessSource(db, {
+      businessId,
+      source: "google",
+      url: "https://maps.google.com/?cid=1",
+      rawJson: { rating: 4.7 },
+    });
+
+    upsertCatalogItem(db, {
+      businessId,
+      vertical: "restaurant",
+      slug: "gyros",
+      name: "Γύρος",
+      price: 4.5,
+      source: "efood",
+    });
+
+    const found = findBusinessByPlaceId(db, "place-123");
+    assert.ok(found);
+    assert.equal(found?.name, "Ο Υμηττός");
+    assert.equal(found?.area, "Ηλιούπολη");
+
+    const sources = listBusinessSources(db, businessId);
+    assert.equal(sources.length, 1);
+    assert.equal(sources[0].source, "google");
+    assert.deepEqual(JSON.parse(sources[0].raw_json ?? "null"), { rating: 4.7 });
+
+    const items = listCatalogItems(db, businessId);
+    assert.equal(items.length, 1);
+    assert.equal(items[0].slug, "gyros");
+    assert.equal(items[0].price, 4.5);
+  });
+});
+
+test("upsertBusiness is idempotent on place_id — a re-scrape updates in place", () => {
+  withTempDb((db) => {
+    const id1 = upsertBusiness(db, {
+      vertical: "restaurant",
+      placeId: "place-abc",
+      name: "A",
+      nameNorm: "a",
+      area: "X",
+      city: "Y",
+    });
+    const id2 = upsertBusiness(db, {
+      vertical: "restaurant",
+      placeId: "place-abc",
+      name: "A updated",
+      nameNorm: "a",
+      area: "X",
+      city: "Y",
+    });
+
+    assert.equal(id1, id2);
+    assert.equal(findBusinessByPlaceId(db, "place-abc")?.name, "A updated");
+  });
+});
+
+test("upsertBusiness falls back to (name_norm, address) when place_id is absent", () => {
+  withTempDb((db) => {
+    const id1 = upsertBusiness(db, {
+      vertical: "doctor",
+      placeId: null,
+      name: "Dr. X",
+      nameNorm: "dr x",
+      area: "Athens",
+      city: "Athens",
+      address: "Main St 1",
+    });
+    const id2 = upsertBusiness(db, {
+      vertical: "doctor",
+      placeId: null,
+      name: "Dr. X (updated)",
+      nameNorm: "dr x",
+      area: "Athens",
+      city: "Athens",
+      address: "Main St 1",
+    });
+
+    assert.equal(id1, id2);
+  });
+});

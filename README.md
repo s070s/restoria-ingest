@@ -22,8 +22,9 @@ src/
 playwright.config.ts
 ```
 
-Every file above is currently a placeholder stub — see each one's own docblock for which
-`plans/todos/p02-*` fills it in.
+`core/SourceAdapter.ts`, `core/canonical.ts`, `core/browser.ts`, and `db/` are filled in
+(p02-02/p02-03); `adapters/`, `dedupe.ts`, `images.ts`, and `worker.ts` are still placeholder
+stubs — see each one's own docblock for which `plans/todos/p02-*` fills it in.
 
 ## Principles (plan 02 §2)
 
@@ -35,8 +36,12 @@ site — Restoria's own intake form is the real content source; a scrape is opti
 
 ```bash
 npm install
+npx playwright install chromium
 ```
 
-Not run yet as part of scaffolding this repo — see the parent `Restoria` repo's own
-`CLAUDE.md` for why (`npm install` isn't run casually from an agent shell there; the same
-caution applies here).
+## Test
+
+```bash
+npm test        # node:test via tsx — unit tests only, no real network/browser
+npm run typecheck
+```
