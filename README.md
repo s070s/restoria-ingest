@@ -23,8 +23,7 @@ src/
 playwright.config.ts
 ```
 
-Every `core/` module, `db/`, and all nine `adapters/*.ts` are filled in (p02-02 through
-p02-08); only `worker.ts` is still a placeholder stub — see its own docblock (`p02-07`).
+Every module above is filled in (p02-02 through p02-08) — no placeholder stubs remain.
 
 ## Principles (plan 02 §2)
 
@@ -38,6 +37,16 @@ site — Restoria's own intake form is the real content source; a scrape is opti
 npm install
 npx playwright install chromium
 ```
+
+## Run
+
+```bash
+node src/worker.ts enqueue --source google --area Ηλιούπολη --name "Ο Υμηττός" --url https://...
+node src/worker.ts drain     # drains scrape_jobs one at a time, human-paced, until empty
+```
+
+Local SQLite lives at `data/restoria-ingest.sqlite` (gitignored); browser profiles under
+`.profiles/<source>/` (also gitignored, NTFS-encrypted on Windows — see `core/browser.ts`).
 
 ## Test
 

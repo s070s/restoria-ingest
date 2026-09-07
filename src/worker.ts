@@ -1,5 +1,287 @@
 /**
  * Drains `scrape_jobs` (local SQLite, `src/db/`) one at a time, sleeping
- * between jobs — never parallel (plan 02 §2/§4) — filled in by p02-07.
+ * between jobs — never parallel (plan 02 §2/§4). This is the "operator
+ * enqueues, then walks away" background process (§6/§7): nothing in
+ * Restoria waits on it, and it has no owning UI, just this CLI.
+ *
+ * Usage:
+ *   node src/worker.ts enqueue --source google --area Ηλιούπολη --name "Ο Υμηττός" --url https://...
+ *   node src/worker.ts drain
  */
-export {};
+
+import { pathToFileURL } from "node:url";
+import { CircuitBreaker, DEFAULT_PACING, SourceQueue, withOccasionalLongPause, type PacingConfig } from "./core/browser.js";
+import { normalizeName } from "./core/dedupe.js";
+import type { CandidateRef, SourceAdapter } from "./core/SourceAdapter.js";
+import type { Vertical } from "./core/canonical.js";
+import { openDatabase } from "./db/index.js";
+import {
+  enqueueScrapeJob,
+  findBusinessByNameAddress,
+  findBusinessByPlaceId,
+  markScrapeJobStatus,
+  nextScrapeJob,
+  rescheduleScrapeJob,
+  upsertBusiness,
+  upsertBusinessSource,
+  type ScrapeJobRow,
+} from "./db/queries.js";
+import { createDoctoranytimeAdapter } from "./adapters/doctoranytime.js";
+import { createEfoodAdapter } from "./adapters/efood.js";
+import { createFacebookAdapter } from "./adapters/facebook.js";
+import { createGoogleAdapter } from "./adapters/google.js";
+import { createInstagramAdapter } from "./adapters/instagram.js";
+import { createTiktokAdapter } from "./adapters/tiktok.js";
+import { createVriskoAdapter } from "./adapters/vrisko.js";
+import { createWoltAdapter } from "./adapters/wolt.js";
+import { createXrysosOdigosAdapter } from "./adapters/xrysos-odigos.js";
+
+export interface AdapterFactoryOptions {
+  queue: SourceQueue;
+  profileDir: string;
+  circuitBreaker?: CircuitBreaker;
+}
+
+export type AdapterFactory = (options: AdapterFactoryOptions) => SourceAdapter;
+
+/** Every registered source, keyed by the same string `scrape_jobs.source`
+ * stores (each adapter's own exported `SOURCE` constant). */
+export const DEFAULT_ADAPTER_FACTORIES: Record<string, AdapterFactory> = {
+  efood: createEfoodAdapter,
+  wolt: createWoltAdapter,
+  google: createGoogleAdapter,
+  instagram: createInstagramAdapter,
+  facebook: createFacebookAdapter,
+  tiktok: createTiktokAdapter,
+  doctoranytime: createDoctoranytimeAdapter,
+  xrysosOdigos: createXrysosOdigosAdapter,
+  vrisko: createVriskoAdapter,
+};
+
+const DEFAULT_DB_PATH = "data/restoria-ingest.sqlite";
+const DEFAULT_PROFILE_DIR = ".profiles";
+const DEFAULT_IDLE_POLL_MS = 30_000;
+
+/**
+ * Fold a successful scrape into the `businesses`/`business_sources` tables
+ * (plan 02 §4/§5). This is a **last-write-wins** merge per field — a field
+ * this scrape didn't provide falls back to whatever the existing row
+ * already had, so a job that only ever fills in `phone` can't clobber a
+ * `coords` another source already set. It is deliberately NOT the fuller
+ * per-field source-priority merge `dedupe.ts`'s `mergeSourcedField`/
+ * `mergeCanonicalFields` support — wiring that in is worth doing once
+ * multiple sources routinely scrape the *same* business and disagree, which
+ * isn't exercised yet. Catalog items (menu/services) aren't upserted here
+ * either: no adapter's `scrape()` currently returns them in `fields` (see
+ * `efood.ts`'s docblock) — this is a known gap for a later pass, not
+ * silently dropped by oversight.
+ *
+ * Identity, inherited from `db/queries.ts`'s `upsertBusiness`: a business
+ * with a `place_id` (only ever true for `google.ts`, see below) matches
+ * reliably across any number of re-scrapes; one without matches by
+ * `(name_norm, address)` **exactly**, so a business first scraped with no
+ * address and later scraped WITH one creates a second row instead of
+ * updating the first (see `worker.test.ts`'s test naming this gap
+ * directly). Fixing it generally is a `dedupe.ts`/schema change, not
+ * something to special-case here.
+ */
+export function upsertFromRecord(
+  db: ReturnType<typeof openDatabase>,
+  record: Awaited<ReturnType<SourceAdapter["scrape"]>>,
+): number {
+  const fields = record.fields;
+  const name = fields.name ?? record.ref.name;
+  const nameNorm = normalizeName(name);
+  const address = fields.address?.value ?? null;
+  // Only Google's CandidateRef.externalId is Places-identifier-shaped;
+  // every other source's externalId is that source's own opaque id/URL,
+  // which must never be written into (or matched against) `place_id`.
+  const placeId = record.ref.source === "google" ? record.ref.externalId : null;
+
+  const existing = placeId
+    ? findBusinessByPlaceId(db, placeId)
+    : findBusinessByNameAddress(db, nameNorm, address ?? "");
+
+  const businessId = upsertBusiness(db, {
+    vertical: record.ref.vertical,
+    placeId: placeId ?? existing?.place_id ?? null,
+    name,
+    nameNorm,
+    area: record.ref.area,
+    city: existing?.city ?? record.ref.area,
+    lat: fields.coords?.value.lat ?? existing?.lat ?? null,
+    lng: fields.coords?.value.lng ?? existing?.lng ?? null,
+    phone: fields.phone?.value ?? existing?.phone ?? null,
+    email: fields.email?.value ?? existing?.email ?? null,
+    address: address ?? existing?.address ?? null,
+    websiteVerdict: existing?.website_verdict ?? null,
+    websiteUrl: existing?.website_url ?? null,
+    qualityScore: existing?.quality_score ?? 0,
+  });
+
+  upsertBusinessSource(db, {
+    businessId,
+    source: record.ref.source,
+    url: record.ref.profileUrl,
+    rawJson: record.raw,
+    scrapedAt: record.scrapedAt,
+  });
+
+  return businessId;
+}
+
+export interface WorkerOptions {
+  db: ReturnType<typeof openDatabase>;
+  queue: SourceQueue;
+  circuitBreaker: CircuitBreaker;
+  profileDir: string;
+  adapters?: Record<string, AdapterFactory>;
+  pacing?: PacingConfig;
+  rngImpl?: () => number;
+  nowImpl?: () => string;
+}
+
+export type DrainResult = "drained" | "skipped-circuit-open" | "failed" | "empty";
+
+/** Pop and process exactly one due job, or report that the queue is empty. */
+export async function drainOnce(options: WorkerOptions): Promise<DrainResult> {
+  const now = options.nowImpl ?? (() => new Date().toISOString());
+  const job: ScrapeJobRow | undefined = nextScrapeJob(options.db, now());
+  if (!job) return "empty";
+
+  if (options.circuitBreaker.isOpen(job.source)) {
+    const state = options.circuitBreaker.getState(job.source);
+    const resumeAt = state?.resumeAt ?? new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    rescheduleScrapeJob(
+      options.db,
+      job.id,
+      resumeAt,
+      `source "${job.source}" circuit breaker is open until ${resumeAt}`,
+    );
+    return "skipped-circuit-open";
+  }
+
+  const factory = (options.adapters ?? DEFAULT_ADAPTER_FACTORIES)[job.source];
+  if (!factory) {
+    markScrapeJobStatus(options.db, job.id, "failed", `no adapter registered for source "${job.source}"`);
+    return "failed";
+  }
+
+  let ref: CandidateRef;
+  try {
+    ref = JSON.parse(job.target) as CandidateRef;
+  } catch {
+    markScrapeJobStatus(options.db, job.id, "failed", "job.target is not valid CandidateRef JSON");
+    return "failed";
+  }
+
+  const adapter = factory({
+    queue: options.queue,
+    profileDir: options.profileDir,
+    circuitBreaker: options.circuitBreaker,
+  });
+
+  try {
+    const record = await adapter.scrape(ref);
+    upsertFromRecord(options.db, record);
+    markScrapeJobStatus(options.db, job.id, "done");
+    return "drained";
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const pacing = options.pacing ?? DEFAULT_PACING;
+    const backoffMs = withOccasionalLongPause(pacing, pacing.betweenBusinesses, options.rngImpl);
+    rescheduleScrapeJob(options.db, job.id, new Date(Date.now() + backoffMs).toISOString(), message);
+    return "failed";
+  }
+}
+
+export interface DrainLoopOptions extends WorkerOptions {
+  signal?: AbortSignal;
+  /** Stop once the queue is empty instead of polling forever — the real
+   * CLI leaves this `false` to run as a standing background process;
+   * tests and one-shot batch runs set it `true`. */
+  stopWhenEmpty?: boolean;
+  idlePollMs?: number;
+  sleepImpl?: (ms: number) => Promise<void>;
+}
+
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Drain `scrape_jobs` forever (or until empty, or until `signal` aborts),
+ * one job at a time, with a human-paced jittered gap between businesses —
+ * never back-to-back, per plan 02 §2. */
+export async function drainLoop(options: DrainLoopOptions): Promise<void> {
+  const sleep = options.sleepImpl ?? defaultSleep;
+  const pacing = options.pacing ?? DEFAULT_PACING;
+
+  for (;;) {
+    if (options.signal?.aborted) return;
+
+    const result = await drainOnce(options);
+
+    if (result === "empty") {
+      if (options.stopWhenEmpty) return;
+      await sleep(options.idlePollMs ?? DEFAULT_IDLE_POLL_MS);
+      continue;
+    }
+
+    if (options.signal?.aborted) return;
+    await sleep(withOccasionalLongPause(pacing, pacing.betweenBusinesses, options.rngImpl));
+  }
+}
+
+// --- CLI ---
+
+function parseFlag(args: string[], flag: string): string | undefined {
+  const index = args.indexOf(flag);
+  return index === -1 ? undefined : args[index + 1];
+}
+
+async function main(): Promise<void> {
+  const [, , command, ...args] = process.argv;
+  const db = openDatabase(DEFAULT_DB_PATH);
+
+  if (command === "enqueue") {
+    const source = parseFlag(args, "--source");
+    const area = parseFlag(args, "--area");
+    const name = parseFlag(args, "--name");
+    const url = parseFlag(args, "--url");
+    const vertical = (parseFlag(args, "--vertical") ?? "restaurant") as Vertical;
+    if (!source || !area || !name || !url) {
+      console.error(
+        'usage: node src/worker.ts enqueue --source <name> --area <area> --name "<business>" --url <profileUrl> [--vertical restaurant|doctor]',
+      );
+      process.exitCode = 1;
+      db.close();
+      return;
+    }
+    const ref: CandidateRef = { source, vertical, externalId: url, name, area, profileUrl: url };
+    const id = enqueueScrapeJob(db, { target: JSON.stringify(ref), source });
+    console.log(`enqueued scrape_jobs row ${id} for "${name}" (${source})`);
+    db.close();
+    return;
+  }
+
+  if (command === "drain") {
+    const queue = new SourceQueue();
+    const circuitBreaker = new CircuitBreaker();
+    console.log("draining scrape_jobs — Ctrl+C to stop");
+    await drainLoop({ db, queue, circuitBreaker, profileDir: DEFAULT_PROFILE_DIR });
+    db.close();
+    return;
+  }
+
+  console.error("usage: node src/worker.ts <enqueue|drain> ...");
+  process.exitCode = 1;
+  db.close();
+}
+
+// `pathToFileURL` (not a hand-built "file://" string) so this comparison
+// is correct on Windows too — a naive template string omits the leading
+// "/" before a drive letter that `import.meta.url` always has.
+const isMainModule = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isMainModule) {
+  main();
+}

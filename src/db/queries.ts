@@ -414,3 +414,18 @@ export function markScrapeJobStatus(
     id,
   );
 }
+
+/** Put a job back to `pending` at a new `next_run_at` after a failed
+ * attempt (backoff) or a skipped one (its source's circuit breaker is
+ * open) — `markScrapeJobStatus` alone can't reschedule since it never
+ * touches `next_run_at`. */
+export function rescheduleScrapeJob(
+  db: Database.Database,
+  id: number,
+  nextRunAt: string,
+  error: string | null,
+): void {
+  db.prepare(
+    `UPDATE scrape_jobs SET status = 'pending', attempts = attempts + 1, last_error = ?, next_run_at = ? WHERE id = ?`,
+  ).run(error, nextRunAt, id);
+}

@@ -1,0 +1,271 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { CircuitBreaker, SourceQueue } from "./core/browser.js";
+import { openDatabase } from "./db/index.js";
+import { enqueueScrapeJob, getBusinessById, listBusinessSources, nextScrapeJob } from "./db/queries.js";
+import { drainLoop, drainOnce, upsertFromRecord, type AdapterFactory } from "./worker.js";
+import type { CandidateRef, SourceAdapter, SourceRecord } from "./core/SourceAdapter.js";
+
+function withTempDb<T>(run: (db: ReturnType<typeof openDatabase>) => Promise<T>): Promise<T> {
+  const dir = mkdtempSync(path.join(tmpdir(), "restoria-ingest-worker-"));
+  const db = openDatabase(path.join(dir, "test.sqlite"));
+  return run(db).finally(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+}
+
+function fixtureRef(overrides: Partial<CandidateRef> = {}): CandidateRef {
+  return {
+    source: "fixture",
+    vertical: "restaurant",
+    externalId: "fixture-1",
+    name: "Fixture Taverna",
+    area: "Ηλιούπολη",
+    profileUrl: "https://example.test/fixture-1",
+    ...overrides,
+  };
+}
+
+/** A mocked adapter (per the todo's own Verify wording) — never touches
+ * Playwright/network, just returns canned results so the worker's own
+ * dispatch/pacing/backoff logic is what's under test. */
+function mockAdapter(behavior: {
+  scrape?: (ref: CandidateRef) => Promise<SourceRecord>;
+}): AdapterFactory {
+  return () =>
+    ({
+      source: "fixture",
+      async discover() {
+        return [];
+      },
+      async scrape(ref: CandidateRef) {
+        if (behavior.scrape) return behavior.scrape(ref);
+        return { ref, scrapedAt: new Date().toISOString(), raw: {}, fields: { name: ref.name } };
+      },
+      async detectWebsite() {
+        return { verdict: "MAYBE", websiteUrl: null, reason: "mock" };
+      },
+    }) satisfies SourceAdapter;
+}
+
+test("drainOnce returns 'empty' when there are no due jobs", () =>
+  withTempDb(async (db) => {
+    const result = await drainOnce({
+      db,
+      queue: new SourceQueue(),
+      circuitBreaker: new CircuitBreaker(),
+      profileDir: "unused",
+      adapters: { fixture: mockAdapter({}) },
+    });
+    assert.equal(result, "empty");
+  }));
+
+test("drainOnce dispatches to the right adapter by source, upserts, and marks the job done", () =>
+  withTempDb(async (db) => {
+    const ref = fixtureRef();
+    enqueueScrapeJob(db, { target: JSON.stringify(ref), source: "fixture" });
+
+    const result = await drainOnce({
+      db,
+      queue: new SourceQueue(),
+      circuitBreaker: new CircuitBreaker(),
+      profileDir: "unused",
+      adapters: {
+        fixture: mockAdapter({
+          scrape: async (r) => ({
+            ref: r,
+            scrapedAt: "2026-09-07T00:00:00Z",
+            raw: { ok: true },
+            fields: {
+              name: r.name,
+              phone: { value: "2109901234", provenance: { source: "fixture", scrapedAt: "2026-09-07T00:00:00Z" } },
+            },
+          }),
+        }),
+      },
+    });
+
+    assert.equal(result, "drained");
+    assert.equal(nextScrapeJob(db), undefined); // no longer pending
+
+    const business = getBusinessById(db, 1);
+    assert.equal(business?.name, "Fixture Taverna");
+    assert.equal(business?.phone, "2109901234");
+
+    const sources = listBusinessSources(db, 1);
+    assert.equal(sources.length, 1);
+    assert.equal(sources[0].source, "fixture");
+  }));
+
+test("drainOnce reschedules with backoff on adapter failure, without crashing", () =>
+  withTempDb(async (db) => {
+    const jobId = enqueueScrapeJob(db, { target: JSON.stringify(fixtureRef()), source: "fixture" });
+
+    const result = await drainOnce({
+      db,
+      queue: new SourceQueue(),
+      circuitBreaker: new CircuitBreaker(),
+      profileDir: "unused",
+      rngImpl: () => 0.9, // clear the long-pause chance -> a bounded, predictable backoff
+      adapters: {
+        fixture: mockAdapter({
+          scrape: async () => {
+            throw new Error("simulated adapter failure");
+          },
+        }),
+      },
+    });
+
+    assert.equal(result, "failed");
+    const row = db.prepare("SELECT * FROM scrape_jobs WHERE id = ?").get(jobId) as { status: string; last_error: string; attempts: number };
+    assert.equal(row.status, "pending");
+    assert.equal(row.last_error, "simulated adapter failure");
+    assert.equal(row.attempts, 1);
+  }));
+
+test("drainOnce fails a job outright when no adapter is registered for its source", () =>
+  withTempDb(async (db) => {
+    enqueueScrapeJob(db, { target: JSON.stringify(fixtureRef({ source: "unknown-source" })), source: "unknown-source" });
+    const result = await drainOnce({
+      db,
+      queue: new SourceQueue(),
+      circuitBreaker: new CircuitBreaker(),
+      profileDir: "unused",
+      adapters: {},
+    });
+    assert.equal(result, "failed");
+  }));
+
+test("drainOnce skips (and reschedules) a job whose source's circuit breaker is open, without calling the adapter", () =>
+  withTempDb(async (db) => {
+    enqueueScrapeJob(db, { target: JSON.stringify(fixtureRef()), source: "fixture" });
+    const circuitBreaker = new CircuitBreaker({ cooldownMs: 60_000 });
+    circuitBreaker.trip("fixture", "http429");
+
+    let scrapeCalled = false;
+    const result = await drainOnce({
+      db,
+      queue: new SourceQueue(),
+      circuitBreaker,
+      profileDir: "unused",
+      adapters: {
+        fixture: mockAdapter({
+          scrape: async () => {
+            scrapeCalled = true;
+            throw new Error("should never be called");
+          },
+        }),
+      },
+    });
+
+    assert.equal(result, "skipped-circuit-open");
+    assert.equal(scrapeCalled, false);
+  }));
+
+test("upsertFromRecord preserves an existing field a later same-business scrape doesn't provide", () =>
+  withTempDb(async (db) => {
+    // A place_id-bearing (google) ref, since that's the identity key that
+    // stays stable across scrapes regardless of which other fields each
+    // one happens to fill in — see the next test for the name+address
+    // fallback's real limitation.
+    const ref = fixtureRef({ source: "google", externalId: "google-place-1" });
+    await upsertFromRecord(db, {
+      ref,
+      scrapedAt: "2026-09-01T00:00:00Z",
+      raw: {},
+      fields: {
+        name: ref.name,
+        phone: { value: "2101111111", provenance: { source: "google", scrapedAt: "2026-09-01T00:00:00Z" } },
+      },
+    });
+    // A second scrape only updates the address — phone must survive.
+    await upsertFromRecord(db, {
+      ref,
+      scrapedAt: "2026-09-07T00:00:00Z",
+      raw: {},
+      fields: {
+        name: ref.name,
+        address: { value: "Λεωφόρος Ειρήνης 12", provenance: { source: "google", scrapedAt: "2026-09-07T00:00:00Z" } },
+      },
+    });
+
+    const business = getBusinessById(db, 1);
+    assert.equal(business?.phone, "2101111111");
+    assert.equal(business?.address, "Λεωφόρος Ειρήνης 12");
+  }));
+
+test("upsertFromRecord's name+address fallback (no place_id) creates a second row once an address becomes known — a known identity-matching gap, not a regression", () =>
+  withTempDb(async (db) => {
+    // Documents a real limitation inherited from db/queries.ts's own
+    // upsertBusiness (p02-02): without a place_id, identity is
+    // (name_norm, address) *exactly* — a business scraped with no address
+    // yet, then later scraped WITH one, doesn't match its own earlier row.
+    // Only a place_id-bearing source (google.ts) is immune to this; fixing
+    // it generally (e.g. falling back to name+area) is a dedupe.ts/schema
+    // refinement outside this worker's scope.
+    const ref = fixtureRef(); // no source: "google" -> no place_id
+    await upsertFromRecord(db, {
+      ref,
+      scrapedAt: "2026-09-01T00:00:00Z",
+      raw: {},
+      fields: { name: ref.name },
+    });
+    await upsertFromRecord(db, {
+      ref,
+      scrapedAt: "2026-09-07T00:00:00Z",
+      raw: {},
+      fields: {
+        name: ref.name,
+        address: { value: "Λεωφόρος Ειρήνης 12", provenance: { source: "fixture", scrapedAt: "2026-09-07T00:00:00Z" } },
+      },
+    });
+
+    const first = getBusinessById(db, 1);
+    const second = getBusinessById(db, 2);
+    assert.equal(first?.address, null);
+    assert.equal(second?.address, "Λεωφόρος Ειρήνης 12");
+  }));
+
+test("drainLoop drains multiple queued jobs one at a time with a pacing gap between them, then stops when empty", () =>
+  withTempDb(async (db) => {
+    for (let i = 0; i < 3; i++) {
+      enqueueScrapeJob(db, {
+        target: JSON.stringify(fixtureRef({ externalId: `fixture-${i}`, name: `Fixture ${i}` })),
+        source: "fixture",
+      });
+    }
+
+    const sleepCalls: number[] = [];
+    const drained: string[] = [];
+
+    await drainLoop({
+      db,
+      queue: new SourceQueue(),
+      circuitBreaker: new CircuitBreaker(),
+      profileDir: "unused",
+      stopWhenEmpty: true,
+      sleepImpl: async (ms) => {
+        sleepCalls.push(ms);
+      },
+      rngImpl: () => 0.9,
+      adapters: {
+        fixture: mockAdapter({
+          scrape: async (r) => {
+            drained.push(r.name);
+            return { ref: r, scrapedAt: new Date().toISOString(), raw: {}, fields: { name: r.name } };
+          },
+        }),
+      },
+    });
+
+    assert.deepEqual(drained, ["Fixture 0", "Fixture 1", "Fixture 2"]);
+    // One human-paced sleep between each drained job — never back-to-back.
+    assert.equal(sleepCalls.length, 3);
+    for (const ms of sleepCalls) {
+      assert.ok(ms > 0, "expected a positive pacing delay between jobs");
+    }
+  }));
