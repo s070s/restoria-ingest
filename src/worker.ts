@@ -79,11 +79,13 @@ const DEFAULT_IDLE_POLL_MS = 30_000;
  * Identity, inherited from `db/queries.ts`'s `upsertBusiness`: a business
  * with a `place_id` (only ever true for `google.ts`, see below) matches
  * reliably across any number of re-scrapes; one without matches by
- * `(name_norm, address)` **exactly**, so a business first scraped with no
- * address and later scraped WITH one creates a second row instead of
- * updating the first (see `worker.test.ts`'s test naming this gap
- * directly). Fixing it generally is a `dedupe.ts`/schema change, not
- * something to special-case here.
+ * `(name_norm, address)` **exactly**, where "no address" is itself a
+ * matchable state (so a source that never gives a street address, like
+ * Instagram, updates its one row on every re-scrape). A business first
+ * scraped with no address and later scraped WITH one still creates a
+ * second row instead of updating the first (see `worker.test.ts`'s test
+ * naming this gap directly). Fixing it generally is a `dedupe.ts`/schema
+ * change, not something to special-case here.
  */
 export function upsertFromRecord(
   db: ReturnType<typeof openDatabase>,
@@ -100,7 +102,7 @@ export function upsertFromRecord(
 
   const existing = placeId
     ? findBusinessByPlaceId(db, placeId)
-    : findBusinessByNameAddress(db, nameNorm, address ?? "");
+    : findBusinessByNameAddress(db, nameNorm, address);
 
   const businessId = upsertBusiness(db, {
     vertical: record.ref.vertical,

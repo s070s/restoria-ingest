@@ -5,7 +5,9 @@ import path from "node:path";
 import { test } from "node:test";
 import { openDatabase } from "./index.js";
 import {
+  findBusinessByNameAddress,
   findBusinessByPlaceId,
+  getBusinessById,
   listBusinessSources,
   listCatalogItems,
   upsertBusiness,
@@ -114,5 +116,46 @@ test("upsertBusiness falls back to (name_norm, address) when place_id is absent"
     });
 
     assert.equal(id1, id2);
+  });
+});
+
+test("upsertBusiness with a null address is idempotent — a re-scrape updates in place", () => {
+  withTempDb((db) => {
+    // Instagram, Facebook and TikTok pages never give a street address.
+    const noAddressBusiness = {
+      vertical: "restaurant",
+      placeId: null,
+      name: "Cafe Central",
+      nameNorm: "cafe central",
+      area: "Athens",
+      city: "Athens",
+    };
+    const id1 = upsertBusiness(db, noAddressBusiness);
+    const id2 = upsertBusiness(db, { ...noAddressBusiness, phone: "2101234567" });
+
+    assert.equal(id1, id2);
+    const { n } = db.prepare("SELECT COUNT(*) AS n FROM businesses").get() as { n: number };
+    assert.equal(n, 1);
+    assert.equal(getBusinessById(db, id1)?.phone, "2101234567");
+  });
+});
+
+test("findBusinessByNameAddress treats a null address as a value, not a wildcard", () => {
+  withTempDb((db) => {
+    const doctor = {
+      vertical: "doctor",
+      placeId: null,
+      name: "Dr. X",
+      nameNorm: "dr x",
+      area: "Athens",
+      city: "Athens",
+    };
+    const idWithoutAddress = upsertBusiness(db, doctor);
+    const idWithAddress = upsertBusiness(db, { ...doctor, address: "Main St 1" });
+    assert.notEqual(idWithoutAddress, idWithAddress);
+
+    assert.equal(findBusinessByNameAddress(db, "dr x", null)?.id, idWithoutAddress);
+    assert.equal(findBusinessByNameAddress(db, "dr x", "Main St 1")?.id, idWithAddress);
+    assert.equal(findBusinessByNameAddress(db, "dr x", "Other St 2"), undefined);
   });
 });

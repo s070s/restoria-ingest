@@ -230,6 +230,31 @@ test("upsertFromRecord's name+address fallback (no place_id) creates a second ro
     assert.equal(second?.address, "Λεωφόρος Ειρήνης 12");
   }));
 
+test("upsertFromRecord without place_id or address updates the same row on re-scrape", () =>
+  withTempDb(async (db) => {
+    // Instagram, Facebook and TikTok never give a street address, so "no
+    // address" must itself match: one business row and one source row, no
+    // matter how many times the same page is scraped.
+    const ref = fixtureRef(); // no source: "google" -> no place_id
+    await upsertFromRecord(db, {
+      ref,
+      scrapedAt: "2026-09-01T00:00:00Z",
+      raw: {},
+      fields: { name: ref.name },
+    });
+    await upsertFromRecord(db, {
+      ref,
+      scrapedAt: "2026-09-07T00:00:00Z",
+      raw: {},
+      fields: { name: ref.name },
+    });
+
+    assert.equal(getBusinessById(db, 2), undefined);
+    const sources = listBusinessSources(db, 1);
+    assert.equal(sources.length, 1);
+    assert.equal(sources[0].scraped_at, "2026-09-07T00:00:00Z");
+  }));
+
 test("drainLoop drains multiple queued jobs one at a time with a pacing gap between them, then stops when empty", () =>
   withTempDb(async (db) => {
     for (let i = 0; i < 3; i++) {
