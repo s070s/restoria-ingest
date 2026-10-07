@@ -60,7 +60,7 @@ export function upsertBusiness(
 ): number {
   const existing = input.placeId
     ? findBusinessByPlaceId(db, input.placeId)
-    : findBusinessByNameAddress(db, input.nameNorm, input.address ?? "");
+    : findBusinessByNameAddress(db, input.nameNorm, input.address ?? null);
 
   if (existing) {
     db.prepare(
@@ -130,13 +130,21 @@ export function findBusinessByPlaceId(
     | undefined;
 }
 
+/**
+ * Exact `(name_norm, address)` lookup. A NULL `address` is a real identity
+ * value, not a wildcard: it matches only rows stored with no address, so a
+ * business that never has a street address (Instagram, Facebook, TikTok) is
+ * found again on every re-scrape.
+ */
 export function findBusinessByNameAddress(
   db: Database.Database,
   nameNorm: string,
-  address: string,
+  address: string | null,
 ): BusinessRow | undefined {
+  // `IS ?` instead of `= ?`: in SQLite `NULL = NULL` is never true, while `IS`
+  // also matches a NULL bind to a NULL column and acts like `=` for text.
   return db
-    .prepare(`SELECT * FROM businesses WHERE name_norm = ? AND address = ?`)
+    .prepare(`SELECT * FROM businesses WHERE name_norm = ? AND address IS ?`)
     .get(nameNorm, address) as BusinessRow | undefined;
 }
 
