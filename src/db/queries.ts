@@ -8,6 +8,33 @@
 
 import type Database from "better-sqlite3";
 
+// --- prepared-statement cache and transactions ---
+
+/** One statement cache per open handle; a WeakMap lets a closed, dropped
+ * handle take its statements with it. */
+const statementCache = new WeakMap<Database.Database, Map<string, Database.Statement>>();
+
+/** `statement(db, sql)`, compiled once per handle and reused on every later call. */
+function statement(db: Database.Database, sql: string): Database.Statement {
+  let statementsForDb = statementCache.get(db);
+  if (!statementsForDb) {
+    statementsForDb = new Map();
+    statementCache.set(db, statementsForDb);
+  }
+  let cached = statementsForDb.get(sql);
+  if (!cached) {
+    cached = db.prepare(sql);
+    statementsForDb.set(sql, cached);
+  }
+  return cached;
+}
+
+/** Run `work` in one transaction: every write inside commits together, or
+ * all roll back if it throws. `work` must be synchronous (no `await`). */
+export function inTransaction<T>(db: Database.Database, work: () => T): T {
+  return db.transaction(work)();
+}
+
 // --- businesses ---
 
 export interface BusinessRow {
@@ -63,7 +90,7 @@ export function upsertBusiness(
     : findBusinessByNameAddress(db, input.nameNorm, input.address ?? null);
 
   if (existing) {
-    db.prepare(
+    statement(db,
       `UPDATE businesses SET
          vertical = ?, place_id = ?, name = ?, name_norm = ?, area = ?, city = ?,
          lat = ?, lng = ?, phone = ?, email = ?, address = ?,
@@ -92,8 +119,7 @@ export function upsertBusiness(
     return existing.id;
   }
 
-  const result = db
-    .prepare(
+  const result = statement(db,
       `INSERT INTO businesses (
          vertical, place_id, name, name_norm, area, city, lat, lng, phone, email, address,
          website_verdict, website_url, quality_score, first_seen_at, last_seen_at, updated_at
@@ -125,7 +151,7 @@ export function findBusinessByPlaceId(
   db: Database.Database,
   placeId: string,
 ): BusinessRow | undefined {
-  return db.prepare(`SELECT * FROM businesses WHERE place_id = ?`).get(placeId) as
+  return statement(db, `SELECT * FROM businesses WHERE place_id = ?`).get(placeId) as
     | BusinessRow
     | undefined;
 }
@@ -143,13 +169,12 @@ export function findBusinessByNameAddress(
 ): BusinessRow | undefined {
   // `IS ?` instead of `= ?`: in SQLite `NULL = NULL` is never true, while `IS`
   // also matches a NULL bind to a NULL column and acts like `=` for text.
-  return db
-    .prepare(`SELECT * FROM businesses WHERE name_norm = ? AND address IS ?`)
+  return statement(db, `SELECT * FROM businesses WHERE name_norm = ? AND address IS ?`)
     .get(nameNorm, address) as BusinessRow | undefined;
 }
 
 export function getBusinessById(db: Database.Database, id: number): BusinessRow | undefined {
-  return db.prepare(`SELECT * FROM businesses WHERE id = ?`).get(id) as BusinessRow | undefined;
+  return statement(db, `SELECT * FROM businesses WHERE id = ?`).get(id) as BusinessRow | undefined;
 }
 
 export interface ListBusinessesFilter {
@@ -177,8 +202,7 @@ export function listBusinesses(
     params.push(filter.websiteVerdict);
   }
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
-  return db
-    .prepare(`SELECT * FROM businesses ${where} ORDER BY area, name`)
+  return statement(db, `SELECT * FROM businesses ${where} ORDER BY area, name`)
     .all(...params) as BusinessRow[];
 }
 
@@ -213,8 +237,7 @@ export function upsertBusinessSource(
 ): number {
   const scrapedAt = input.scrapedAt ?? new Date().toISOString();
   const rawJson = input.rawJson === undefined ? null : JSON.stringify(input.rawJson);
-  const result = db
-    .prepare(
+  const result = statement(db,
       `INSERT INTO business_sources (business_id, source, url, handle, followers, raw_json, scraped_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (business_id, source) DO UPDATE SET
@@ -237,8 +260,7 @@ export function listBusinessSources(
   db: Database.Database,
   businessId: number,
 ): BusinessSourceRow[] {
-  return db
-    .prepare(`SELECT * FROM business_sources WHERE business_id = ? ORDER BY source`)
+  return statement(db, `SELECT * FROM business_sources WHERE business_id = ? ORDER BY source`)
     .all(businessId) as BusinessSourceRow[];
 }
 
@@ -267,8 +289,7 @@ export function insertBusinessMedia(
   db: Database.Database,
   input: InsertBusinessMediaInput,
 ): number {
-  const result = db
-    .prepare(
+  const result = statement(db,
       `INSERT INTO business_media (business_id, source, kind, file_path, phash, scraped_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
     )
@@ -284,8 +305,7 @@ export function insertBusinessMedia(
 }
 
 export function listBusinessMedia(db: Database.Database, businessId: number): BusinessMediaRow[] {
-  return db
-    .prepare(`SELECT * FROM business_media WHERE business_id = ? ORDER BY id`)
+  return statement(db, `SELECT * FROM business_media WHERE business_id = ? ORDER BY id`)
     .all(businessId) as BusinessMediaRow[];
 }
 
@@ -331,8 +351,7 @@ export interface UpsertCatalogItemInput {
 /** Idempotent upsert keyed by `(businessId, slug)`. */
 export function upsertCatalogItem(db: Database.Database, input: UpsertCatalogItemInput): number {
   const scrapedAt = input.scrapedAt ?? new Date().toISOString();
-  const result = db
-    .prepare(
+  const result = statement(db,
       `INSERT INTO catalog_items (
          business_id, vertical, slug, category, name, name_en, description, description_en,
          price, price_label, photo_path, duration, icon_path, source, scraped_at
@@ -365,8 +384,7 @@ export function upsertCatalogItem(db: Database.Database, input: UpsertCatalogIte
 }
 
 export function listCatalogItems(db: Database.Database, businessId: number): CatalogItemRow[] {
-  return db
-    .prepare(`SELECT * FROM catalog_items WHERE business_id = ? ORDER BY category, name`)
+  return statement(db, `SELECT * FROM catalog_items WHERE business_id = ? ORDER BY category, name`)
     .all(businessId) as CatalogItemRow[];
 }
 
@@ -389,8 +407,7 @@ export interface EnqueueScrapeJobInput {
 }
 
 export function enqueueScrapeJob(db: Database.Database, input: EnqueueScrapeJobInput): number {
-  const result = db
-    .prepare(
+  const result = statement(db,
       `INSERT INTO scrape_jobs (target, source, status, attempts, next_run_at) VALUES (?, ?, 'pending', 0, ?)`,
     )
     .run(input.target, input.source, input.nextRunAt ?? new Date().toISOString());
@@ -403,8 +420,7 @@ export function nextScrapeJob(
   db: Database.Database,
   now: string = new Date().toISOString(),
 ): ScrapeJobRow | undefined {
-  return db
-    .prepare(
+  return statement(db,
       `SELECT * FROM scrape_jobs WHERE status = 'pending' AND next_run_at <= ? ORDER BY next_run_at LIMIT 1`,
     )
     .get(now) as ScrapeJobRow | undefined;
@@ -416,7 +432,7 @@ export function markScrapeJobStatus(
   status: string,
   error: string | null = null,
 ): void {
-  db.prepare(`UPDATE scrape_jobs SET status = ?, attempts = attempts + 1, last_error = ? WHERE id = ?`).run(
+  statement(db, `UPDATE scrape_jobs SET status = ?, attempts = attempts + 1, last_error = ? WHERE id = ?`).run(
     status,
     error,
     id,
@@ -433,7 +449,7 @@ export function rescheduleScrapeJob(
   nextRunAt: string,
   error: string | null,
 ): void {
-  db.prepare(
+  statement(db,
     `UPDATE scrape_jobs SET status = 'pending', attempts = attempts + 1, last_error = ?, next_run_at = ? WHERE id = ?`,
   ).run(error, nextRunAt, id);
 }

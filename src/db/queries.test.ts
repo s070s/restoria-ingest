@@ -8,6 +8,7 @@ import {
   findBusinessByNameAddress,
   findBusinessByPlaceId,
   getBusinessById,
+  inTransaction,
   listBusinessSources,
   listCatalogItems,
   upsertBusiness,
@@ -172,4 +173,43 @@ test("openDatabase applies WAL + synchronous=NORMAL; closeDatabase closes the ha
     rmSync(dir, { recursive: true, force: true });
   }
   assert.equal(db.open, false);
+});
+
+test("inTransaction rolls back every write when the work throws", () => {
+  withTempDb((db) => {
+    assert.throws(
+      () =>
+        inTransaction(db, () => {
+          upsertBusiness(db, {
+            vertical: "doctor",
+            placeId: null,
+            name: "Dr. Rollback",
+            nameNorm: "dr rollback",
+            area: "Athens",
+            city: "Athens",
+          });
+          throw new Error("boom");
+        }),
+      /boom/,
+    );
+    const row = db.prepare("SELECT COUNT(*) AS count FROM businesses").get() as { count: number };
+    assert.equal(row.count, 0);
+  });
+});
+
+test("prepared statements are compiled once per handle and then reused", () => {
+  withTempDb((db) => {
+    let prepareCalls = 0;
+    const originalPrepare = db.prepare.bind(db);
+    db.prepare = ((sql: string) => {
+      prepareCalls += 1;
+      return originalPrepare(sql);
+    }) as typeof db.prepare;
+
+    findBusinessByPlaceId(db, "place-1");
+    findBusinessByPlaceId(db, "place-2");
+    findBusinessByPlaceId(db, "place-3");
+
+    assert.equal(prepareCalls, 1);
+  });
 });

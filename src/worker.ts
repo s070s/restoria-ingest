@@ -20,6 +20,7 @@ import {
   enqueueScrapeJob,
   findBusinessByNameAddress,
   findBusinessByPlaceId,
+  inTransaction,
   markScrapeJobStatus,
   nextScrapeJob,
   rescheduleScrapeJob,
@@ -188,9 +189,14 @@ export async function drainOnce(options: WorkerOptions): Promise<DrainResult> {
   });
 
   try {
+    // The scrape stays outside the transaction: SQLite transactions here are
+    // synchronous and must never span an `await`.
     const record = await adapter.scrape(ref);
-    upsertFromRecord(options.db, record);
-    markScrapeJobStatus(options.db, job.id, "done");
+    // One transaction, so a crash can never leave a stored business whose job is still "pending".
+    inTransaction(options.db, () => {
+      upsertFromRecord(options.db, record);
+      markScrapeJobStatus(options.db, job.id, "done");
+    });
     return "drained";
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
