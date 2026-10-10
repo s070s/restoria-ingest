@@ -24,7 +24,7 @@
 
 import type { Page } from "playwright";
 import type { CircuitBreaker, SourceQueue } from "../core/browser.js";
-import { withSourceSession } from "../core/browser.js";
+import { gotoGuarded, withSourceSession } from "../core/browser.js";
 import type {
   CandidateRef,
   Location,
@@ -80,7 +80,7 @@ export function createXrysosOdigosAdapter(
           // A category slug must still be chosen by the caller in
           // practice (plan 02 §5 — always a specific business, never
           // "browse every category"); this is a placeholder listing.
-          await page.goto("https://www.xo.gr/dir-az/O/Ofthalmiatroi/");
+          await gotoGuarded(page, "https://www.xo.gr/dir-az/O/Ofthalmiatroi/", session);
           const links = await page.evaluate(() =>
             [...document.querySelectorAll<HTMLAnchorElement>('a[href*="/profile/profile-"]')].map(
               (a) => ({ href: a.href, label: a.textContent ?? "" }),
@@ -106,7 +106,7 @@ export function createXrysosOdigosAdapter(
       return withSourceSession(options.queue, session, async (context) => {
         const page = await context.newPage();
         try {
-          await page.goto(ref.profileUrl);
+          await gotoGuarded(page, ref.profileUrl, session);
           const raw = await page.evaluate(() => ({ title: document.title }));
           const phone = parseXoTitlePhone(raw.title);
           const scrapedAt = new Date().toISOString();
@@ -129,7 +129,7 @@ export function createXrysosOdigosAdapter(
       return withSourceSession(options.queue, session, async (context) => {
         const page = await context.newPage();
         try {
-          await page.goto(ref.profileUrl);
+          await gotoGuarded(page, ref.profileUrl, session);
           const websiteHref = await extractXoWebsiteHref(page);
           const { verdict, reason } = classifyWebsiteCandidate(websiteHref);
           return { verdict, websiteUrl: websiteHref, reason };

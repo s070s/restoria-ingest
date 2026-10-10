@@ -12,7 +12,7 @@
  */
 
 import type { CircuitBreaker, SourceQueue } from "../core/browser.js";
-import { withSourceSession } from "../core/browser.js";
+import { gotoGuarded, withSourceSession } from "../core/browser.js";
 import type {
   CandidateRef,
   Location,
@@ -58,7 +58,7 @@ export function createTiktokAdapter(options: CreateTiktokAdapterOptions): Source
       return withSourceSession(options.queue, session, async (context) => {
         const page = await context.newPage();
         try {
-          await page.goto(ref.profileUrl);
+          await gotoGuarded(page, ref.profileUrl, session);
           const followers = await extractTiktokFollowerCount(page);
           const scrapedAt = new Date().toISOString();
           return {

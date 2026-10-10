@@ -19,7 +19,7 @@
 
 import type { Page } from "playwright";
 import type { CircuitBreaker, SourceQueue } from "../core/browser.js";
-import { withSourceSession } from "../core/browser.js";
+import { gotoGuarded, withSourceSession } from "../core/browser.js";
 import type { RestaurantCatalogItem } from "../core/canonical.js";
 import type {
   CandidateRef,
@@ -153,7 +153,7 @@ export function createEfoodAdapter(options: CreateEfoodAdapterOptions): SourceAd
         const page = await context.newPage();
         try {
           const areaSlug = location.area.toLowerCase().replace(/\s+/g, "-");
-          await page.goto(`https://www.e-food.gr/delivery/${areaSlug}`);
+          await gotoGuarded(page, `https://www.e-food.gr/delivery/${areaSlug}`, session);
           const links = await page.evaluate(() =>
             [...document.querySelectorAll<HTMLAnchorElement>('a[href*="/delivery/"]')].map((a) => ({
               href: a.href,
@@ -180,7 +180,7 @@ export function createEfoodAdapter(options: CreateEfoodAdapterOptions): SourceAd
       return withSourceSession(options.queue, session, async (context) => {
         const page = await context.newPage();
         try {
-          await page.goto(ref.profileUrl);
+          await gotoGuarded(page, ref.profileUrl, session);
           const blocks = await readJsonLdBlocks(page);
           const info = parseEfoodJsonLd(blocks);
           const scrapedAt = new Date().toISOString();

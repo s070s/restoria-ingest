@@ -18,7 +18,7 @@
 
 import type { Page } from "playwright";
 import type { CircuitBreaker, SourceQueue } from "../core/browser.js";
-import { withSourceSession } from "../core/browser.js";
+import { gotoGuarded, withSourceSession } from "../core/browser.js";
 import type {
   CandidateRef,
   Location,
@@ -72,7 +72,7 @@ export function createVriskoAdapter(options: CreateVriskoAdapterOptions): Source
         try {
           // A category slug must still be chosen by the caller in
           // practice (same reasoning as `xrysos-odigos.ts`).
-          await page.goto("https://www.vrisko.gr/dir/ofthalmiatroi/");
+          await gotoGuarded(page, "https://www.vrisko.gr/dir/ofthalmiatroi/", session);
           const links = await page.evaluate(() =>
             [...document.querySelectorAll<HTMLAnchorElement>('a[href*="/advdetails/"]')].map(
               (a) => ({ href: a.href, label: a.textContent ?? "" }),
@@ -98,7 +98,7 @@ export function createVriskoAdapter(options: CreateVriskoAdapterOptions): Source
       return withSourceSession(options.queue, session, async (context) => {
         const page = await context.newPage();
         try {
-          await page.goto(ref.profileUrl);
+          await gotoGuarded(page, ref.profileUrl, session);
           const bodyText = await page.evaluate(() => document.body.innerText);
           const phone = parseVriskoPhone(bodyText);
           const scrapedAt = new Date().toISOString();
@@ -121,7 +121,7 @@ export function createVriskoAdapter(options: CreateVriskoAdapterOptions): Source
       return withSourceSession(options.queue, session, async (context) => {
         const page = await context.newPage();
         try {
-          await page.goto(ref.profileUrl);
+          await gotoGuarded(page, ref.profileUrl, session);
           const websiteHref = await extractVriskoWebsiteHref(page);
           const { verdict, reason } = classifyWebsiteCandidate(websiteHref);
           return { verdict, websiteUrl: websiteHref, reason };
