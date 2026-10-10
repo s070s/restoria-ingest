@@ -6,6 +6,9 @@ DoctorAnytime, Χρυσός Οδηγός, Vrisko) to feed template/seed content 
 builder. Never deployed, never public, no cloud runtime, no CRM — see plan 02 §1/§7/§8 in
 the sibling `Restoria` repo's (git-excluded, local-only) `plans/` folder for the full spec.
 
+Restoria's editor now makes **doctor sites only** (its restaurant vertical was removed on 2026-10-07). The two
+restaurant sources (e-food, Wolt) and the `restaurant` vertical stay here, unused by the editor. Node 24 (as Restoria).
+
 ## Shape
 
 ```
@@ -18,8 +21,8 @@ src/
     dedupe.ts          # idempotency keys, upsert
     images.ts          # download + normalize (template sharp sizes)
     detect-website.ts  # NONE/MAYBE/HAS website-verdict heuristic
-  db/                  # local SQLite schema + queries
-  worker.ts            # drains scrape_jobs one at a time, sleeps
+  db/                  # local SQLite schema + queries; purge.ts = retention (see "Retention" below)
+  worker.ts            # CLI: enqueue / drain (scrape_jobs one at a time, sleeping) / purge / mark-client
 ```
 
 Every module above is filled in (p02-02 through p02-08) — no placeholder stubs remain.
@@ -42,9 +45,12 @@ npx playwright install chromium
 ## Run
 
 ```bash
-npm run worker -- enqueue --source google --area Ηλιούπολη --name "Ο Υμηττός" --url https://...
+npm run worker -- enqueue --source google --area Ηλιούπολη --name "Ο Υμηττός" --url https://... --vertical doctor
 npm run worker -- drain     # drains scrape_jobs one at a time, human-paced, until empty
 ```
+
+`--vertical` is `restaurant` or `doctor`; **left out it means `restaurant`**, so give `--vertical doctor` for a doctor
+(the only kind Restoria builds now).
 
 Ctrl+C finishes the current job, closes the browser and the database, then exits; a second Ctrl+C closes the browser and quits at once.
 
@@ -92,7 +98,11 @@ npm run worker -- mark-client --id 12              # or: --name "Exact business 
 npm run worker -- mark-client --id 12 --undo       # back to a prospect
 ```
 
-Run the purge (suggested: once a month, with the existing monthly backup task):
+The editor's own list, «Πελάτες» in Restoria, has its own button «Εκκαθάριση…» (prospects 12 months after their last
+activity); it reminds you to run this purge too, because the two tools keep separate copies. This tool's data is not in
+Restoria's `npm run backup` (it can be scraped again; `docs/RUNBOOK.md` §2f in the `Restoria` repo).
+
+Run the purge (suggested: once a month, the same day as Restoria's monthly backup):
 
 ```bash
 npm run purge -- --dry-run   # only lists what would go: counts and names, changes nothing
