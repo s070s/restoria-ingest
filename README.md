@@ -55,10 +55,12 @@ pending is a no-op: it prints the existing row id.
 Local SQLite lives at `<repo>/data/restoria-ingest.sqlite` (+ `-wal`/`-shm` sidecars) and browser
 profiles under `<repo>/.profiles/<source>/` — both anchored to the repo root whatever the current
 folder, and both gitignored (`data/`, `*.sqlite*`, `.profiles/`). On Windows Pro/Enterprise the profile
-dir is NTFS-EFS-encrypted automatically. On Windows **Home** (this PC) EFS does not exist: the worker prints a
-clear warning (once per source) and carries on, relying on Chromium's own cookie encryption and on BitLocker
-device encryption if it is on. Set `RESTORIA_INGEST_REQUIRE_ENCRYPTED_PROFILE=1` in the shell to make it refuse
-to launch a browser without EFS (see `core/browser.ts`).
+dir is NTFS-EFS-encrypted automatically. On Windows **Home** EFS does not exist, so the tool asks Windows whether
+the drive holding the profile folder is encrypted as a whole (BitLocker / "Device encryption", read without admin
+rights). If it is, nothing is printed. If the drive is not encrypted, or Windows cannot say, the worker prints a clear
+warning (once per source) and carries on, relying on Chromium's own cookie encryption. Set
+`RESTORIA_INGEST_REQUIRE_ENCRYPTED_PROFILE=1` in the shell to make it refuse to launch a browser unless the folder is
+EFS-encrypted or its drive is encrypted (see `core/browser.ts`).
 
 ## Local data & personal data
 
@@ -70,9 +72,36 @@ to launch a browser without EFS (see `core/browser.ts`).
 | … → `catalog_items` | menu / service names, prices, photos | no |
 | `.profiles/<source>/` | Chromium profile of the throwaway account (cookies, local storage) | no client data |
 
-Retention: there is no purge command yet. Rows stay until the operator deletes them (delete the SQLite file to
-forget everything, or remove one `businesses` row — its sources, media and catalog rows go with it). How long
-to keep them is the operator's decision (todo h31-10). The tool is local-only; nothing is uploaded anywhere.
+### Retention (how long data is kept)
+
+These periods are the Owner's decision (2026-10-10) and are **pending a lawyer's check**. Change the two
+constants in `src/db/purge.ts` if the lawyer says otherwise.
+
+| Data | Kept for | Constant |
+|---|---|---|
+| A **prospect** (a business that is not marked as a client) with everything under it: sources, media, catalog rows and its image files in `data/media/<businessId>/` | 12 months after its last scrape (365 days) | `PROSPECT_RETENTION_DAYS` |
+| **Raw page extras**: the `business_sources.raw_json` column (the parsed scrape payload), for everyone, clients too | 90 days after that source's scrape | `RAW_EXTRAS_RETENTION_DAYS` |
+
+What "raw extras" means: nothing that builds a site reads `raw_json`. A site needs only `businesses`
+(name, phone, email, address, coordinates, website verdict), `business_sources.url / handle / followers`,
+the media and catalog rows and the image files. Those stay; only `raw_json` is emptied.
+
+Clients are never purged. A business is a client only when you mark it (everything starts as a prospect):
+
+```bash
+npm run worker -- mark-client --id 12              # or: --name "Exact business name"
+npm run worker -- mark-client --id 12 --undo       # back to a prospect
+```
+
+Run the purge (suggested: once a month, with the existing monthly backup task):
+
+```bash
+npm run purge -- --dry-run   # only lists what would go: counts and names, changes nothing
+npm run purge                # does it, and prints what was deleted
+```
+
+The database changes are one transaction (all or nothing). Image files are removed afterwards, and only
+inside `data/media/`; a file stored anywhere else is listed as "could not remove" and left alone.
 
 ## Test
 

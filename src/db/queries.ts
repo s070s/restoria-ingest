@@ -15,7 +15,7 @@ import type Database from "better-sqlite3";
 const statementCache = new WeakMap<Database.Database, Map<string, Database.Statement>>();
 
 /** `statement(db, sql)`, compiled once per handle and reused on every later call. */
-function statement(db: Database.Database, sql: string): Database.Statement {
+export function statement(db: Database.Database, sql: string): Database.Statement {
   let statementsForDb = statementCache.get(db);
   if (!statementsForDb) {
     statementsForDb = new Map();
@@ -53,6 +53,8 @@ export interface BusinessRow {
   website_verdict: string | null;
   website_url: string | null;
   quality_score: number;
+  /** 1 = a client (never purged), 0 = a prospect. */
+  is_client: number;
   first_seen_at: string;
   last_seen_at: string;
   updated_at: string;
@@ -175,6 +177,17 @@ export function findBusinessByNameAddress(
 
 export function getBusinessById(db: Database.Database, id: number): BusinessRow | undefined {
   return statement(db, `SELECT * FROM businesses WHERE id = ?`).get(id) as BusinessRow | undefined;
+}
+
+/** Mark a business as a client (`true`) or back to a prospect (`false`). Returns false if the id does not exist. */
+export function setBusinessIsClient(db: Database.Database, id: number, isClient: boolean): boolean {
+  const result = statement(db, `UPDATE businesses SET is_client = ? WHERE id = ?`).run(isClient ? 1 : 0, id);
+  return result.changes > 0;
+}
+
+/** Every business with exactly this normalized name (the same name can exist in several areas). */
+export function findBusinessesByNameNorm(db: Database.Database, nameNorm: string): BusinessRow[] {
+  return statement(db, `SELECT * FROM businesses WHERE name_norm = ? ORDER BY area, id`).all(nameNorm) as BusinessRow[];
 }
 
 export interface ListBusinessesFilter {

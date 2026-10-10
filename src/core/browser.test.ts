@@ -10,6 +10,7 @@ import {
   detectBlockSignal,
   enforceProfileEncryption,
   ensureProfileDirEncrypted,
+  isDriveDeviceEncrypted,
   gotoGuarded,
   jitteredDelayMs,
   sleep,
@@ -280,4 +281,78 @@ test("enforceProfileEncryption refuses when the strict flag is set, and stays qu
   assert.throws(() => enforceProfileEncryption("strict-dir", "failed", strict), /refusing to launch/);
   enforceProfileEncryption("strict-dir", "encrypted", strict);
   enforceProfileEncryption("strict-dir", "not-win32", strict);
+});
+
+// --- whole-disk (BitLocker / Device encryption) detection ---
+
+const CIPHER_UNSUPPORTED_OUTPUT =
+  " Setting the directory X to encrypt new files [ERR]\r\nX: The request is not supported.\r\n0 file(s) were encrypted.";
+
+/** A fake command runner: `cipher` answers like Windows Home, `powershell` answers `bitLockerAnswer`
+ * (or throws when it is an Error). Records every file it was asked to run. */
+function fakeHomeEditionRunner(bitLockerAnswer: string | Error) {
+  const commandsRun: string[] = [];
+  const exec = (file: string): string => {
+    commandsRun.push(file);
+    if (file === "cipher") return CIPHER_UNSUPPORTED_OUTPUT;
+    if (bitLockerAnswer instanceof Error) throw bitLockerAnswer;
+    return bitLockerAnswer;
+  };
+  return { exec, commandsRun };
+}
+
+test('ensureProfileDirEncrypted returns "device-encrypted" when EFS is unsupported but the drive is BitLocker-protected', () =>
+  withTempDir((dir) => {
+    const { exec } = fakeHomeEditionRunner("1\r\n");
+    assert.equal(ensureProfileDirEncrypted(dir, { exec, platform: "win32" }), "device-encrypted");
+  }));
+
+test('ensureProfileDirEncrypted keeps "unsupported" when the drive is not BitLocker-protected', () =>
+  withTempDir((dir) => {
+    const { exec } = fakeHomeEditionRunner("0\r\n");
+    assert.equal(ensureProfileDirEncrypted(dir, { exec, platform: "win32" }), "unsupported");
+  }));
+
+test('ensureProfileDirEncrypted keeps "unsupported" when the drive answer is unknown (command fails or empty)', () =>
+  withTempDir((dir) => {
+    const failing = fakeHomeEditionRunner(new Error("powershell not found"));
+    assert.equal(ensureProfileDirEncrypted(dir, { exec: failing.exec, platform: "win32" }), "unsupported");
+    const empty = fakeHomeEditionRunner("");
+    assert.equal(ensureProfileDirEncrypted(dir, { exec: empty.exec, platform: "win32" }), "unsupported");
+  }));
+
+test("ensureProfileDirEncrypted does not ask about the drive when EFS worked", () =>
+  withTempDir((dir) => {
+    const commandsRun: string[] = [];
+    const exec = (file: string): string => {
+      commandsRun.push(file);
+      return " 1 file(s) [or directorie(s)] within 1 directorie(s) were encrypted.";
+    };
+    assert.equal(ensureProfileDirEncrypted(dir, { exec, platform: "win32" }), "encrypted");
+    assert.deepEqual(commandsRun, ["cipher"]);
+  }));
+
+test("isDriveDeviceEncrypted asks about the drive letter of the folder and is false off Windows", () => {
+  const askedScripts: string[] = [];
+  const exec = (_file: string, args: string[]): string => {
+    askedScripts.push(args[args.length - 1]);
+    return "1";
+  };
+  assert.equal(isDriveDeviceEncrypted("D:/profiles/google", { exec, platform: "win32" }), true);
+  assert.match(askedScripts[0], /NameSpace\('D:'\)/);
+  assert.equal(isDriveDeviceEncrypted("/home/me/profiles", { exec, platform: "linux" }), false);
+  assert.equal(askedScripts.length, 1, "no command is run off Windows");
+});
+
+test("enforceProfileEncryption stays quiet for a device-encrypted dir, also in strict mode", () => {
+  const messages: string[] = [];
+  const originalError = console.error;
+  console.error = (message: string) => void messages.push(message);
+  try {
+    enforceProfileEncryption("device-dir", "device-encrypted", {});
+    enforceProfileEncryption("device-dir", "device-encrypted", { RESTORIA_INGEST_REQUIRE_ENCRYPTED_PROFILE: "1" });
+  } finally {
+    console.error = originalError;
+  }
+  assert.deepEqual(messages, []);
 });
