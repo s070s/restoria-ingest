@@ -57,8 +57,24 @@ export function withOccasionalLongPause(
   return jitteredDelayMs(base, rng);
 }
 
-export function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+/** Waits `ms`, or less if `signal` aborts first. It resolves early and never rejects,
+ * so a Ctrl+C during a long pacing gap ends the wait at once. */
+export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      { once: true },
+    );
+  });
 }
 
 // --- one target at a time, per source ---
@@ -236,6 +252,15 @@ export async function launchSourceSession(options: SessionOptions): Promise<Brow
   });
 }
 
+/** Every browser context that is open right now, so a shutdown can close them all. */
+const activeContexts = new Set<BrowserContext>();
+
+/** Close every open browser context (Ctrl+C path). A context that fails to close must not stop the others. */
+export async function closeActiveSessions(): Promise<void> {
+  await Promise.allSettled([...activeContexts].map((context) => context.close()));
+  activeContexts.clear();
+}
+
 export interface PacedSessionOptions extends SessionOptions {
   circuitBreaker?: CircuitBreaker;
 }
@@ -261,9 +286,11 @@ export function withSourceSession<T>(
       throw new Error(`circuit breaker open for "${options.source}" until ${state?.resumeAt}`);
     }
     const context = await launchSourceSession(options);
+    activeContexts.add(context);
     try {
       return await task(context);
     } finally {
+      activeContexts.delete(context);
       await context.close();
     }
   });

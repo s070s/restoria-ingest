@@ -47,6 +47,8 @@ npm run worker -- enqueue --source google --area Ηλιούπολη --name "Ο �
 npm run worker -- drain     # drains scrape_jobs one at a time, human-paced, until empty
 ```
 
+Ctrl+C finishes the current job, closes the browser and the database, then exits; a second Ctrl+C closes the browser and quits at once.
+
 Enqueueing the same `--source`/`--url` (with the same name and area) twice while the first job is still
 pending is a no-op: it prints the existing row id.
 

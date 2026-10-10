@@ -1,13 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import {
   CircuitBreaker,
+  closeActiveSessions,
   DEFAULT_PACING,
   detectBlockSignal,
   gotoGuarded,
   jitteredDelayMs,
+  sleep,
   SourceQueue,
   withOccasionalLongPause,
+  withSourceSession,
 } from "./browser.js";
 
 test("jitteredDelayMs stays within the given range", () => {
@@ -168,4 +174,33 @@ test("gotoGuarded passes through a navigation without a response", async () => {
   const response = await gotoGuarded(fakePage(null, ""), "https://x.test", { source: "s", circuitBreaker });
   assert.equal(response, null);
   assert.equal(circuitBreaker.isOpen("s"), false);
+});
+
+test("sleep resolves early on abort", async () => {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), 20);
+  const startedAt = Date.now();
+  await sleep(10_000, controller.signal);
+  assert.ok(Date.now() - startedAt < 1_000);
+});
+
+test("sleep resolves at once when the signal is already aborted", async () => {
+  const startedAt = Date.now();
+  await sleep(10_000, AbortSignal.abort());
+  assert.ok(Date.now() - startedAt < 1_000);
+});
+
+test("closeActiveSessions closes a context opened by withSourceSession", async () => {
+  const profileDir = mkdtempSync(path.join(tmpdir(), "ingest-session-"));
+  try {
+    const task = withSourceSession(new SourceQueue(), { source: "fixture", profileDir, headless: true }, (context) => {
+      const contextClosed = new Promise<void>((resolve) => context.on("close", () => resolve()));
+      setTimeout(() => void closeActiveSessions(), 200);
+      return contextClosed;
+    });
+    await task; // settles only if closeActiveSessions really closed the browser
+  } finally {
+    // Chromium may still be releasing files for a moment after it closes.
+    rmSync(profileDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
 });
