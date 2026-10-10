@@ -8,7 +8,8 @@
     "worker": "tsx src/worker.ts",
     "purge": "tsx src/worker.ts purge",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/**/*.test.ts"
+    "test": "tsx --test --test-isolation=none \"src/**/*.test.ts\"",
+    "test:unit": "tsx --test --test-isolation=none src/core/canonical.test.ts src/core/dedupe.test.ts src/core/detect-website.test.ts src/core/images.test.ts src/db/queries.test.ts src/db/purge.test.ts src/worker.test.ts src/adapters/_shared.test.ts src/adapters/doctoranytime.test.ts src/adapters/efood.test.ts src/adapters/wolt.test.ts"
   },
   "dependencies": {
     "better-sqlite3": "^11",

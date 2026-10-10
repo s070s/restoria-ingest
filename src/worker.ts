@@ -8,6 +8,7 @@
  *   npm run worker -- enqueue --source google --area Ηλιούπολη --name "Ο Υμηττός" --url https://...
  *   npm run worker -- drain
  *   npm run purge [-- --dry-run]    (forget old data, see src/db/purge.ts)
+ *   npm run purge -- --business-id 12 [--dry-run] [--include-client]    (erase one business now)
  *   npm run worker -- mark-client --id 12 | --name "Dr Name" [--undo]
  */
 
@@ -26,7 +27,7 @@ import { normalizeName } from "./core/dedupe.js";
 import type { CandidateRef, SourceAdapter } from "./core/SourceAdapter.js";
 import type { Vertical } from "./core/canonical.js";
 import { closeDatabase, openDatabase } from "./db/index.js";
-import { runPurge } from "./db/purge.js";
+import { runPurge, runPurgeBusiness } from "./db/purge.js";
 import {
   enqueueScrapeJob,
   findBusinessByNameAddress,
@@ -336,6 +337,28 @@ export function markClientCommand(
   return { lines: [`#${business.id} ${business.name} (${business.area}) ${label}`], ok: true };
 }
 
+/**
+ * The `purge` command. Without --business-id it applies the retention rules; with --business-id it
+ * erases that one business now. Returns the lines to print and whether it worked.
+ */
+export function purgeCommand(
+  db: ReturnType<typeof openDatabase>,
+  args: string[],
+  mediaRoot: string,
+): { lines: string[]; ok: boolean } {
+  const dryRun = args.includes("--dry-run");
+  if (!args.includes("--business-id")) {
+    return { lines: runPurge(db, { dryRun, mediaRoot }), ok: true };
+  }
+
+  const businessId = Number(parseFlag(args, "--business-id"));
+  if (!Number.isInteger(businessId) || businessId < 1) {
+    return { lines: ["usage: npm run purge -- --business-id <number> [--dry-run] [--include-client]"], ok: false };
+  }
+  const includeClient = args.includes("--include-client");
+  return runPurgeBusiness(db, { businessId, dryRun, includeClient, mediaRoot });
+}
+
 function parseFlag(args: string[], flag: string): string | undefined {
   const index = args.indexOf(flag);
   return index === -1 ? undefined : args[index + 1];
@@ -380,10 +403,11 @@ async function main(): Promise<void> {
   }
 
   if (command === "purge") {
-    const dryRun = args.includes("--dry-run");
-    for (const line of runPurge(db, { dryRun, mediaRoot: DEFAULT_MEDIA_DIR })) {
+    const outcome = purgeCommand(db, args, DEFAULT_MEDIA_DIR);
+    for (const line of outcome.lines) {
       console.log(line);
     }
+    process.exitCode = outcome.ok ? 0 : 1;
     closeDatabase(db);
     return;
   }
