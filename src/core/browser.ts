@@ -57,8 +57,24 @@ export function withOccasionalLongPause(
   return jitteredDelayMs(base, rng);
 }
 
-export function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+/** Waits `ms`, or less if `signal` aborts first. It resolves early and never rejects,
+ * so a Ctrl+C during a long pacing gap ends the wait at once. */
+export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      { once: true },
+    );
+  });
 }
 
 // --- one target at a time, per source ---
@@ -205,15 +221,68 @@ export class CircuitBreaker {
  * documented no-op — pick the OS-native equivalent if this tool ever runs
  * elsewhere (macOS FileVault already covers the whole disk; Linux would
  * want gocryptfs/eCryptfs per-directory).
+ *
+ * EFS is NOT available on Windows Home editions (the Owner's PC): `cipher` exits 0 but
+ * prints `[ERR]` and encrypts nothing, so the exit code is no signal. On Home the real
+ * protection is Chromium's own DPAPI-encrypted cookie store plus BitLocker device
+ * encryption if it is on. `launchSourceSession` therefore warns clearly instead of
+ * blocking the Owner, and refuses only when REQUIRE_ENCRYPTED_PROFILE_ENV is "1".
  */
-export function ensureProfileDirEncrypted(dir: string): void {
+export type ProfileEncryptionStatus = "encrypted" | "unsupported" | "failed" | "not-win32";
+
+export interface EncryptDeps {
+  exec?: (file: string, args: string[]) => string;
+  platform?: NodeJS.Platform;
+}
+
+/** Set to "1" to make a launch fail when the profile dir could not be EFS-encrypted. */
+export const REQUIRE_ENCRYPTED_PROFILE_ENV = "RESTORIA_INGEST_REQUIRE_ENCRYPTED_PROFILE";
+
+/** cipher.exe exits 0 even when EFS is unavailable (Windows Home prints `[ERR]` + `The request is
+ * not supported` and encrypts 0 files), so the exit code is NOT the signal — its output is. */
+export function ensureProfileDirEncrypted(dir: string, deps: EncryptDeps = {}): ProfileEncryptionStatus {
   mkdirSync(dir, { recursive: true });
-  if (process.platform !== "win32") return;
+  const platform = deps.platform ?? process.platform;
+  if (platform !== "win32") return "not-win32";
+
+  const exec =
+    deps.exec ?? ((file, args) => execFileSync(file, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
+  let output: string;
   try {
-    execFileSync("cipher", ["/e", "/s:" + dir], { stdio: "ignore" });
-  } catch {
-    console.error(`[browser] could not enable NTFS encryption on ${dir} — continuing unencrypted`);
+    output = exec("cipher", ["/e", "/s:" + dir]);
+  } catch (error) {
+    const failure = error as { stdout?: string; stderr?: string; message?: string };
+    const failureText = String(failure.stdout ?? "") + String(failure.stderr ?? "") + String(failure.message ?? "");
+    return /not supported/i.test(failureText) ? "unsupported" : "failed";
   }
+  return /\[ERR\]|not supported/i.test(output) ? "unsupported" : "encrypted";
+}
+
+/** Profile dirs already warned about, so a long drain does not repeat the warning every job. */
+const warnedProfileDirs = new Set<string>();
+
+/**
+ * What to do with the encryption status of `dir`: nothing for "encrypted"/"not-win32",
+ * refuse (throw) when the Owner asked for strict mode, otherwise warn once and go on.
+ */
+export function enforceProfileEncryption(
+  dir: string,
+  status: ProfileEncryptionStatus,
+  env: Record<string, string | undefined> = process.env,
+): void {
+  if (status === "encrypted" || status === "not-win32") return;
+  if (env[REQUIRE_ENCRYPTED_PROFILE_ENV] === "1") {
+    throw new Error(
+      `[browser] profile dir ${dir} is not EFS-encrypted (${status}) and ${REQUIRE_ENCRYPTED_PROFILE_ENV}=1 is set — refusing to launch`,
+    );
+  }
+  if (warnedProfileDirs.has(dir)) return;
+  warnedProfileDirs.add(dir);
+  console.error(
+    `[browser] WARNING: profile dir ${dir} is NOT EFS-encrypted (${status}; EFS does not exist on Windows Home). ` +
+      `Only Chromium's cookie encryption and disk encryption (BitLocker) protect it. ` +
+      `Set ${REQUIRE_ENCRYPTED_PROFILE_ENV}=1 to refuse to run in that case.`,
+  );
 }
 
 export interface SessionOptions {
@@ -230,10 +299,19 @@ export interface SessionOptions {
 /** Launch (or reattach to) `source`'s persistent Chromium profile. */
 export async function launchSourceSession(options: SessionOptions): Promise<BrowserContext> {
   const userDataDir = path.join(options.profileDir, options.source);
-  ensureProfileDirEncrypted(userDataDir);
+  enforceProfileEncryption(userDataDir, ensureProfileDirEncrypted(userDataDir));
   return chromium.launchPersistentContext(userDataDir, {
     headless: options.headless ?? false,
   });
+}
+
+/** Every browser context that is open right now, so a shutdown can close them all. */
+const activeContexts = new Set<BrowserContext>();
+
+/** Close every open browser context (Ctrl+C path). A context that fails to close must not stop the others. */
+export async function closeActiveSessions(): Promise<void> {
+  await Promise.allSettled([...activeContexts].map((context) => context.close()));
+  activeContexts.clear();
 }
 
 export interface PacedSessionOptions extends SessionOptions {
@@ -261,9 +339,11 @@ export function withSourceSession<T>(
       throw new Error(`circuit breaker open for "${options.source}" until ${state?.resumeAt}`);
     }
     const context = await launchSourceSession(options);
+    activeContexts.add(context);
     try {
       return await task(context);
     } finally {
+      activeContexts.delete(context);
       await context.close();
     }
   });

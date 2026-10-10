@@ -11,7 +11,15 @@
 
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { CircuitBreaker, DEFAULT_PACING, SourceQueue, withOccasionalLongPause, type PacingConfig } from "./core/browser.js";
+import {
+  CircuitBreaker,
+  closeActiveSessions,
+  DEFAULT_PACING,
+  SourceQueue,
+  sleep as abortableSleep,
+  withOccasionalLongPause,
+  type PacingConfig,
+} from "./core/browser.js";
 import { normalizeName } from "./core/dedupe.js";
 import type { CandidateRef, SourceAdapter } from "./core/SourceAdapter.js";
 import type { Vertical } from "./core/canonical.js";
@@ -240,15 +248,11 @@ export interface DrainLoopOptions extends WorkerOptions {
   sleepImpl?: (ms: number) => Promise<void>;
 }
 
-function defaultSleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 /** Drain `scrape_jobs` forever (or until empty, or until `signal` aborts),
  * one job at a time, with a human-paced jittered gap between businesses —
  * never back-to-back, per plan 02 §2. */
 export async function drainLoop(options: DrainLoopOptions): Promise<void> {
-  const sleep = options.sleepImpl ?? defaultSleep;
+  const sleep = options.sleepImpl ?? ((ms: number) => abortableSleep(ms, options.signal));
   const pacing = options.pacing ?? DEFAULT_PACING;
 
   for (;;) {
@@ -259,12 +263,34 @@ export async function drainLoop(options: DrainLoopOptions): Promise<void> {
     if (result === "empty") {
       if (options.stopWhenEmpty) return;
       await sleep(options.idlePollMs ?? DEFAULT_IDLE_POLL_MS);
-      continue;
+      continue; // the loop top re-checks the abort signal
     }
 
     if (options.signal?.aborted) return;
     await sleep(withOccasionalLongPause(pacing, pacing.betweenBusinesses, options.rngImpl));
+    if (options.signal?.aborted) return;
   }
+}
+
+/** Exit code for "stopped by Ctrl+C" (128 + SIGINT's number 2). */
+const EXIT_CODE_INTERRUPTED = 130;
+
+/**
+ * First Ctrl+C (or SIGTERM): finish the current job, then stop. Second Ctrl+C: close the
+ * browser right away and quit, so no Chromium is left holding the profile lock.
+ */
+export function installShutdownHandlers(controller: AbortController): void {
+  const forceQuit = () => {
+    console.log("closing the browser and quitting now");
+    closeActiveSessions().finally(() => process.exit(EXIT_CODE_INTERRUPTED));
+  };
+  const stopAfterCurrentJob = () => {
+    console.log("stopping after the current job — press Ctrl+C again to force");
+    controller.abort();
+    process.once("SIGINT", forceQuit);
+  };
+  process.once("SIGINT", stopAfterCurrentJob);
+  process.once("SIGTERM", stopAfterCurrentJob);
 }
 
 // --- CLI ---
@@ -304,7 +330,10 @@ async function main(): Promise<void> {
     const queue = new SourceQueue();
     const circuitBreaker = new CircuitBreaker();
     console.log("draining scrape_jobs — Ctrl+C to stop");
-    await drainLoop({ db, queue, circuitBreaker, profileDir: DEFAULT_PROFILE_DIR });
+    const controller = new AbortController();
+    installShutdownHandlers(controller);
+    await drainLoop({ db, queue, circuitBreaker, profileDir: DEFAULT_PROFILE_DIR, signal: controller.signal });
+    await closeActiveSessions();
     closeDatabase(db);
     return;
   }

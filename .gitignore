@@ -10,8 +10,8 @@ data/
 *.sqlite-journal
 
 # Playwright persistent-profile directories (throwaway accounts, plan 02 §2).
-# `worker.ts` puts them under `<repo>/.profiles/<source>/`; encryption at rest
-# is via Windows NTFS EFS (`ensureProfileDirEncrypted` in `core/browser.ts`).
+# `worker.ts` puts them under `<repo>/.profiles/<source>/`. At-rest encryption is NOT
+# guaranteed: NTFS EFS (`ensureProfileDirEncrypted`) is unavailable on Windows Home — see `core/browser.ts`.
 .profiles/
 *.profile/
 

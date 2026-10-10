@@ -94,6 +94,7 @@ export function createVriskoAdapter(options: CreateVriskoAdapterOptions): Source
       });
     },
 
+    // raw keeps only what was parsed — never the page text (a natural person's profile).
     async scrape(ref: CandidateRef): Promise<SourceRecord> {
       return withSourceSession(options.queue, session, async (context) => {
         const page = await context.newPage();
@@ -105,7 +106,7 @@ export function createVriskoAdapter(options: CreateVriskoAdapterOptions): Source
           return {
             ref,
             scrapedAt,
-            raw: { bodyText },
+            raw: { phone },
             fields: {
               phone: phone ? { value: phone, provenance: { source: SOURCE, scrapedAt } } : null,
               presence: { vrisko: ref.profileUrl },

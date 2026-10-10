@@ -1,13 +1,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import {
   CircuitBreaker,
+  closeActiveSessions,
   DEFAULT_PACING,
   detectBlockSignal,
+  enforceProfileEncryption,
+  ensureProfileDirEncrypted,
   gotoGuarded,
   jitteredDelayMs,
+  sleep,
   SourceQueue,
   withOccasionalLongPause,
+  withSourceSession,
 } from "./browser.js";
 
 test("jitteredDelayMs stays within the given range", () => {
@@ -168,4 +176,108 @@ test("gotoGuarded passes through a navigation without a response", async () => {
   const response = await gotoGuarded(fakePage(null, ""), "https://x.test", { source: "s", circuitBreaker });
   assert.equal(response, null);
   assert.equal(circuitBreaker.isOpen("s"), false);
+});
+
+test("sleep resolves early on abort", async () => {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), 20);
+  const startedAt = Date.now();
+  await sleep(10_000, controller.signal);
+  assert.ok(Date.now() - startedAt < 1_000);
+});
+
+test("sleep resolves at once when the signal is already aborted", async () => {
+  const startedAt = Date.now();
+  await sleep(10_000, AbortSignal.abort());
+  assert.ok(Date.now() - startedAt < 1_000);
+});
+
+/** Chromium keeps its profile files locked for a moment after it closes: retry the delete for a few seconds. */
+async function removeWhenReleased(dir: string): Promise<void> {
+  const attempts = 25;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (attempt === attempts) throw error;
+      await sleep(200);
+    }
+  }
+}
+
+test("closeActiveSessions closes a context opened by withSourceSession", async () => {
+  const profileDir = mkdtempSync(path.join(tmpdir(), "ingest-session-"));
+  try {
+    const task = withSourceSession(new SourceQueue(), { source: "fixture", profileDir, headless: true }, (context) => {
+      const contextClosed = new Promise<void>((resolve) => context.on("close", () => resolve()));
+      setTimeout(() => void closeActiveSessions(), 200);
+      return contextClosed;
+    });
+    await task; // settles only if closeActiveSessions really closed the browser
+  } finally {
+    await removeWhenReleased(profileDir);
+  }
+});
+
+/** Runs `check` with a fresh temp directory and always deletes it. */
+function withTempDir(check: (dir: string) => void): void {
+  const dir = mkdtempSync(path.join(tmpdir(), "ingest-enc-"));
+  try {
+    check(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('ensureProfileDirEncrypted returns "unsupported" when cipher exits 0 but reports [ERR] (Windows Home)', () =>
+  withTempDir((dir) => {
+    const exec = () =>
+      " Setting the directory X to encrypt new files [ERR]\r\nX: The request is not supported.\r\n0 file(s) [or directorie(s)] within 1 directorie(s) were encrypted.";
+    assert.equal(ensureProfileDirEncrypted(dir, { exec, platform: "win32" }), "unsupported");
+    assert.ok(existsSync(dir));
+  }));
+
+test('ensureProfileDirEncrypted returns "encrypted" when cipher output has no error marker', () =>
+  withTempDir((dir) => {
+    const exec = () => " Encrypting files in X\r\n1 file(s) [or directorie(s)] within 1 directorie(s) were encrypted.";
+    assert.equal(ensureProfileDirEncrypted(dir, { exec, platform: "win32" }), "encrypted");
+  }));
+
+test('ensureProfileDirEncrypted returns "failed" when cipher throws for another reason', () =>
+  withTempDir((dir) => {
+    const exec = () => {
+      throw new Error("boom");
+    };
+    assert.equal(ensureProfileDirEncrypted(dir, { exec, platform: "win32" }), "failed");
+  }));
+
+test('ensureProfileDirEncrypted returns "not-win32" elsewhere without calling cipher', () =>
+  withTempDir((dir) => {
+    const exec = () => {
+      throw new Error("must not run");
+    };
+    assert.equal(ensureProfileDirEncrypted(dir, { exec, platform: "linux" }), "not-win32");
+  }));
+
+test("enforceProfileEncryption warns once and does not block when EFS is unavailable", () => {
+  const messages: string[] = [];
+  const originalError = console.error;
+  console.error = (message: string) => void messages.push(message);
+  try {
+    enforceProfileEncryption("warn-dir", "unsupported", {});
+    enforceProfileEncryption("warn-dir", "unsupported", {});
+  } finally {
+    console.error = originalError;
+  }
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /NOT EFS-encrypted/);
+});
+
+test("enforceProfileEncryption refuses when the strict flag is set, and stays quiet for encrypted dirs", () => {
+  const strict = { RESTORIA_INGEST_REQUIRE_ENCRYPTED_PROFILE: "1" };
+  assert.throws(() => enforceProfileEncryption("strict-dir", "unsupported", strict), /refusing to launch/);
+  assert.throws(() => enforceProfileEncryption("strict-dir", "failed", strict), /refusing to launch/);
+  enforceProfileEncryption("strict-dir", "encrypted", strict);
+  enforceProfileEncryption("strict-dir", "not-win32", strict);
 });

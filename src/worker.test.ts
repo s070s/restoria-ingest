@@ -3,10 +3,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { CircuitBreaker, gotoGuarded, SourceQueue } from "./core/browser.js";
+import { CircuitBreaker, DEFAULT_PACING, gotoGuarded, SourceQueue } from "./core/browser.js";
 import { openDatabase } from "./db/index.js";
 import { enqueueScrapeJob, getBusinessById, listBusinessSources, nextScrapeJob } from "./db/queries.js";
-import { drainLoop, drainOnce, upsertFromRecord, type AdapterFactory } from "./worker.js";
+import { drainLoop, drainOnce, installShutdownHandlers, upsertFromRecord, type AdapterFactory } from "./worker.js";
 import type { CandidateRef, SourceAdapter, SourceRecord } from "./core/SourceAdapter.js";
 
 /** better-sqlite3 handles and statements made by these tests stay referenced until the
@@ -303,6 +303,58 @@ test("drainLoop drains multiple queued jobs one at a time with a pacing gap betw
       assert.ok(ms > 0, "expected a positive pacing delay between jobs");
     }
   }));
+
+test("drainLoop returns promptly when the signal aborts during the between-business sleep", () =>
+  withTempDb(async (db) => {
+    for (let i = 0; i < 2; i++) {
+      enqueueScrapeJob(db, {
+        target: JSON.stringify(fixtureRef({ externalId: `fixture-${i}`, name: `Fixture ${i}` })),
+        source: "fixture",
+      });
+    }
+    const controller = new AbortController();
+    const drained: string[] = [];
+    setTimeout(() => controller.abort(), 50);
+
+    const startedAt = Date.now();
+    await drainLoop({
+      db,
+      queue: new SourceQueue(),
+      circuitBreaker: new CircuitBreaker(),
+      profileDir: "unused",
+      signal: controller.signal,
+      // A 10 s gap with the real sleep: only an abortable sleep can end the loop in under a second.
+      pacing: { ...DEFAULT_PACING, betweenBusinesses: { minMs: 10_000, maxMs: 10_000 }, longPauseChance: 0 },
+      adapters: {
+        fixture: mockAdapter({
+          scrape: async (r) => {
+            drained.push(r.name);
+            return { ref: r, scrapedAt: new Date().toISOString(), raw: {}, fields: { name: r.name } };
+          },
+        }),
+      },
+    });
+
+    assert.ok(Date.now() - startedAt < 1_000, "the loop should stop right after the abort");
+    assert.equal(drained.length, 1);
+  }));
+
+test("the first SIGINT aborts the drain signal", () => {
+  const controller = new AbortController();
+  const listenersBefore = new Set(process.listeners("SIGINT"));
+  installShutdownHandlers(controller);
+  try {
+    process.emit("SIGINT");
+    assert.equal(controller.signal.aborted, true);
+  } finally {
+    // Remove the handlers this test added (including the force-quit one), so nothing can exit the test process.
+    for (const name of ["SIGINT", "SIGTERM"] as const) {
+      for (const listener of process.listeners(name)) {
+        if (!listenersBefore.has(listener)) process.removeListener(name, listener);
+      }
+    }
+  }
+});
 
 /** A time far enough ahead that every rescheduled job is due again. */
 const FAR_FUTURE = () => "2100-01-01T00:00:00.000Z";
