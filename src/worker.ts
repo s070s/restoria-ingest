@@ -5,22 +5,25 @@
  * Restoria waits on it, and it has no owning UI, just this CLI.
  *
  * Usage:
- *   node src/worker.ts enqueue --source google --area Ηλιούπολη --name "Ο Υμηττός" --url https://...
- *   node src/worker.ts drain
+ *   npm run worker -- enqueue --source google --area Ηλιούπολη --name "Ο Υμηττός" --url https://...
+ *   npm run worker -- drain
  */
 
-import { pathToFileURL } from "node:url";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { CircuitBreaker, DEFAULT_PACING, SourceQueue, withOccasionalLongPause, type PacingConfig } from "./core/browser.js";
 import { normalizeName } from "./core/dedupe.js";
 import type { CandidateRef, SourceAdapter } from "./core/SourceAdapter.js";
 import type { Vertical } from "./core/canonical.js";
-import { openDatabase } from "./db/index.js";
+import { closeDatabase, openDatabase } from "./db/index.js";
 import {
   enqueueScrapeJob,
   findBusinessByNameAddress,
   findBusinessByPlaceId,
+  inTransaction,
   markScrapeJobStatus,
   nextScrapeJob,
+  postponeScrapeJob,
   rescheduleScrapeJob,
   upsertBusiness,
   upsertBusinessSource,
@@ -58,9 +61,15 @@ export const DEFAULT_ADAPTER_FACTORIES: Record<string, AdapterFactory> = {
   vrisko: createVriskoAdapter,
 };
 
-const DEFAULT_DB_PATH = "data/restoria-ingest.sqlite";
-const DEFAULT_PROFILE_DIR = ".profiles";
+const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
+// Anchored to the repo root (not the current folder) so `data/` and `.profiles/`
+// always land inside this repo, where `.gitignore` covers them.
+const DEFAULT_DB_PATH = path.join(REPO_ROOT, "data", "restoria-ingest.sqlite");
+const DEFAULT_PROFILE_DIR = path.join(REPO_ROOT, ".profiles");
 const DEFAULT_IDLE_POLL_MS = 30_000;
+/** A job that fails this many times is marked "failed" and never retried
+ * automatically, so a permanently broken target stops being re-hit. */
+export const MAX_ATTEMPTS = 5;
 
 /**
  * Fold a successful scrape into the `businesses`/`business_sources` tables
@@ -141,6 +150,8 @@ export interface WorkerOptions {
   pacing?: PacingConfig;
   rngImpl?: () => number;
   nowImpl?: () => string;
+  /** Failed scrapes allowed before a job is marked "failed" for good (default MAX_ATTEMPTS). */
+  maxAttempts?: number;
 }
 
 export type DrainResult = "drained" | "skipped-circuit-open" | "failed" | "empty";
@@ -154,7 +165,7 @@ export async function drainOnce(options: WorkerOptions): Promise<DrainResult> {
   if (options.circuitBreaker.isOpen(job.source)) {
     const state = options.circuitBreaker.getState(job.source);
     const resumeAt = state?.resumeAt ?? new Date(Date.now() + 60 * 60 * 1000).toISOString();
-    rescheduleScrapeJob(
+    postponeScrapeJob(
       options.db,
       job.id,
       resumeAt,
@@ -184,12 +195,34 @@ export async function drainOnce(options: WorkerOptions): Promise<DrainResult> {
   });
 
   try {
+    // The scrape stays outside the transaction: SQLite transactions here are
+    // synchronous and must never span an `await`.
     const record = await adapter.scrape(ref);
-    upsertFromRecord(options.db, record);
-    markScrapeJobStatus(options.db, job.id, "done");
+    // One transaction, so a crash can never leave a stored business whose job is still "pending".
+    inTransaction(options.db, () => {
+      upsertFromRecord(options.db, record);
+      markScrapeJobStatus(options.db, job.id, "done");
+    });
     return "drained";
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+
+    // `gotoGuarded` trips the breaker on a 429 / CAPTCHA page: wait out the
+    // cooldown instead of giving up — being blocked says nothing about the target.
+    const blockedUntil = options.circuitBreaker.isOpen(job.source)
+      ? options.circuitBreaker.getState(job.source)?.resumeAt
+      : undefined;
+    if (blockedUntil) {
+      rescheduleScrapeJob(options.db, job.id, blockedUntil, message);
+      return "failed";
+    }
+
+    const attemptsSoFar = job.attempts + 1;
+    if (attemptsSoFar >= (options.maxAttempts ?? MAX_ATTEMPTS)) {
+      markScrapeJobStatus(options.db, job.id, "failed", `gave up after ${attemptsSoFar} attempts: ${message}`);
+      return "failed";
+    }
+
     const pacing = options.pacing ?? DEFAULT_PACING;
     const backoffMs = withOccasionalLongPause(pacing, pacing.betweenBusinesses, options.rngImpl);
     rescheduleScrapeJob(options.db, job.id, new Date(Date.now() + backoffMs).toISOString(), message);
@@ -253,16 +286,17 @@ async function main(): Promise<void> {
     const vertical = (parseFlag(args, "--vertical") ?? "restaurant") as Vertical;
     if (!source || !area || !name || !url) {
       console.error(
-        'usage: node src/worker.ts enqueue --source <name> --area <area> --name "<business>" --url <profileUrl> [--vertical restaurant|doctor]',
+        'usage: npm run worker -- enqueue --source <name> --area <area> --name "<business>" --url <profileUrl> [--vertical restaurant|doctor]',
       );
       process.exitCode = 1;
-      db.close();
+      closeDatabase(db);
       return;
     }
     const ref: CandidateRef = { source, vertical, externalId: url, name, area, profileUrl: url };
-    const id = enqueueScrapeJob(db, { target: JSON.stringify(ref), source });
-    console.log(`enqueued scrape_jobs row ${id} for "${name}" (${source})`);
-    db.close();
+    const { id, created } = enqueueScrapeJob(db, { target: JSON.stringify(ref), source });
+    const action = created ? "enqueued" : "already queued as";
+    console.log(`${action} scrape_jobs row ${id} for "${name}" (${source})`);
+    closeDatabase(db);
     return;
   }
 
@@ -271,13 +305,13 @@ async function main(): Promise<void> {
     const circuitBreaker = new CircuitBreaker();
     console.log("draining scrape_jobs — Ctrl+C to stop");
     await drainLoop({ db, queue, circuitBreaker, profileDir: DEFAULT_PROFILE_DIR });
-    db.close();
+    closeDatabase(db);
     return;
   }
 
-  console.error("usage: node src/worker.ts <enqueue|drain> ...");
+  console.error("usage: npm run worker -- <enqueue|drain> ...");
   process.exitCode = 1;
-  db.close();
+  closeDatabase(db);
 }
 
 // `pathToFileURL` (not a hand-built "file://" string) so this comparison

@@ -8,7 +8,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import { chromium, type BrowserContext } from "playwright";
+import { chromium, type BrowserContext, type Page, type Response } from "playwright";
 
 // --- pacing ---
 
@@ -95,6 +95,39 @@ export function detectBlockSignal(input: { status?: number; bodyText?: string })
   if (text.includes("captcha")) return "captcha";
   if (text.includes("unusual traffic")) return "unusual_traffic";
   return null;
+}
+
+/** How much visible page text `gotoGuarded` scans for a block message. */
+const BLOCK_TEXT_SCAN_CHARS = 20_000;
+
+export interface GotoGuard {
+  source: string;
+  circuitBreaker?: CircuitBreaker;
+}
+
+/**
+ * `page.goto` plus plan 02 §2's block check: a 429, or visible text that mentions
+ * a CAPTCHA or "unusual traffic", trips `source`'s circuit breaker and throws, so
+ * the worker reschedules the job and `withSourceSession` refuses the source until
+ * the cooldown (6 h by default) ends. Known false positive: any page whose visible
+ * text contains the word "captcha"; `CircuitBreaker.reset(source)` undoes a trip.
+ */
+export async function gotoGuarded(
+  page: Pick<Page, "goto" | "evaluate">,
+  url: string,
+  guard: GotoGuard,
+): Promise<Response | null> {
+  const response = await page.goto(url);
+  const bodyText = await page.evaluate(
+    (maxChars) => document.body?.innerText?.slice(0, maxChars) ?? "",
+    BLOCK_TEXT_SCAN_CHARS,
+  );
+  const signal = detectBlockSignal({ status: response?.status(), bodyText });
+  if (!signal) {
+    return response;
+  }
+  guard.circuitBreaker?.trip(guard.source, signal);
+  throw new Error(`blocked by "${guard.source}" (${signal}) at ${url}`);
 }
 
 export interface CircuitBreakerState {

@@ -89,3 +89,6 @@ CREATE TABLE IF NOT EXISTS scrape_jobs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_scrape_jobs_status_next_run_at ON scrape_jobs (status, next_run_at);
+
+-- One PENDING job per (source, target); done/failed history rows may repeat.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_scrape_jobs_pending_unique ON scrape_jobs (source, target) WHERE status = 'pending';

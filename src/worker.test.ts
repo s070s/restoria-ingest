@@ -3,15 +3,24 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { CircuitBreaker, SourceQueue } from "./core/browser.js";
+import { CircuitBreaker, gotoGuarded, SourceQueue } from "./core/browser.js";
 import { openDatabase } from "./db/index.js";
 import { enqueueScrapeJob, getBusinessById, listBusinessSources, nextScrapeJob } from "./db/queries.js";
 import { drainLoop, drainOnce, upsertFromRecord, type AdapterFactory } from "./worker.js";
 import type { CandidateRef, SourceAdapter, SourceRecord } from "./core/SourceAdapter.js";
 
+/** better-sqlite3 handles and statements made by these tests stay referenced until the
+ * process exits: on Node 24 the garbage collector can crash the test process
+ * ("(env) != nullptr") when it frees one mid-run. At exit they are freed safely. */
+const keptAlive: unknown[] = [];
+function keepAlive<T>(value: T): T {
+  keptAlive.push(value);
+  return value;
+}
+
 function withTempDb<T>(run: (db: ReturnType<typeof openDatabase>) => Promise<T>): Promise<T> {
   const dir = mkdtempSync(path.join(tmpdir(), "restoria-ingest-worker-"));
-  const db = openDatabase(path.join(dir, "test.sqlite"));
+  const db = keepAlive(openDatabase(path.join(dir, "test.sqlite")));
   return run(db).finally(() => {
     db.close();
     rmSync(dir, { recursive: true, force: true });
@@ -103,7 +112,7 @@ test("drainOnce dispatches to the right adapter by source, upserts, and marks th
 
 test("drainOnce reschedules with backoff on adapter failure, without crashing", () =>
   withTempDb(async (db) => {
-    const jobId = enqueueScrapeJob(db, { target: JSON.stringify(fixtureRef()), source: "fixture" });
+    const { id: jobId } = enqueueScrapeJob(db, { target: JSON.stringify(fixtureRef()), source: "fixture" });
 
     const result = await drainOnce({
       db,
@@ -121,7 +130,7 @@ test("drainOnce reschedules with backoff on adapter failure, without crashing", 
     });
 
     assert.equal(result, "failed");
-    const row = db.prepare("SELECT * FROM scrape_jobs WHERE id = ?").get(jobId) as { status: string; last_error: string; attempts: number };
+    const row = keepAlive(db.prepare("SELECT * FROM scrape_jobs WHERE id = ?")).get(jobId) as { status: string; last_error: string; attempts: number };
     assert.equal(row.status, "pending");
     assert.equal(row.last_error, "simulated adapter failure");
     assert.equal(row.attempts, 1);
@@ -293,4 +302,96 @@ test("drainLoop drains multiple queued jobs one at a time with a pacing gap betw
     for (const ms of sleepCalls) {
       assert.ok(ms > 0, "expected a positive pacing delay between jobs");
     }
+  }));
+
+/** A time far enough ahead that every rescheduled job is due again. */
+const FAR_FUTURE = () => "2100-01-01T00:00:00.000Z";
+
+function readJob(db: ReturnType<typeof openDatabase>, id: number) {
+  return keepAlive(db.prepare("SELECT * FROM scrape_jobs WHERE id = ?")).get(id) as {
+    status: string;
+    attempts: number;
+    next_run_at: string;
+    last_error: string;
+  };
+}
+
+test("drainOnce marks a job failed for good after maxAttempts failures", () =>
+  withTempDb(async (db) => {
+    const { id } = enqueueScrapeJob(db, { target: JSON.stringify(fixtureRef()), source: "fixture" });
+    const options = {
+      db,
+      queue: new SourceQueue(),
+      circuitBreaker: new CircuitBreaker(),
+      profileDir: "unused",
+      rngImpl: () => 0.9,
+      nowImpl: FAR_FUTURE,
+      maxAttempts: 2,
+      adapters: {
+        fixture: mockAdapter({
+          scrape: async () => {
+            throw new Error("target is gone");
+          },
+        }),
+      },
+    };
+
+    await drainOnce(options);
+    assert.equal(readJob(db, id).status, "pending");
+    await drainOnce(options);
+
+    const job = readJob(db, id);
+    assert.equal(job.status, "failed");
+    assert.match(job.last_error, /gave up after 2 attempts: target is gone/);
+    assert.equal(await drainOnce(options), "empty");
+  }));
+
+test("a 429 seen by gotoGuarded pauses the job until the breaker's resumeAt and never gives up", () =>
+  withTempDb(async (db) => {
+    const { id } = enqueueScrapeJob(db, { target: JSON.stringify(fixtureRef()), source: "fixture" });
+    const circuitBreaker = new CircuitBreaker();
+    const blockedPage = {
+      goto: async () => ({ status: () => 429 }),
+      evaluate: async () => "",
+    } as unknown as Parameters<typeof gotoGuarded>[0];
+
+    const result = await drainOnce({
+      db,
+      queue: new SourceQueue(),
+      circuitBreaker,
+      profileDir: "unused",
+      maxAttempts: 1,
+      adapters: {
+        fixture: mockAdapter({
+          scrape: async (ref) => {
+            await gotoGuarded(blockedPage, ref.profileUrl, { source: "fixture", circuitBreaker });
+            throw new Error("unreachable");
+          },
+        }),
+      },
+    });
+
+    assert.equal(result, "failed");
+    const job = readJob(db, id);
+    assert.equal(job.status, "pending");
+    assert.equal(job.next_run_at, circuitBreaker.getState("fixture")?.resumeAt);
+    assert.match(job.last_error, /http429/);
+  }));
+
+test("waiting out an open circuit breaker does not count as an attempt", () =>
+  withTempDb(async (db) => {
+    const { id } = enqueueScrapeJob(db, { target: JSON.stringify(fixtureRef()), source: "fixture" });
+    const circuitBreaker = new CircuitBreaker();
+    circuitBreaker.trip("fixture", "captcha");
+
+    const result = await drainOnce({
+      db,
+      queue: new SourceQueue(),
+      circuitBreaker,
+      profileDir: "unused",
+      adapters: { fixture: mockAdapter({}) },
+    });
+
+    assert.equal(result, "skipped-circuit-open");
+    assert.equal(readJob(db, id).attempts, 0);
   }));

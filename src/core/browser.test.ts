@@ -4,6 +4,7 @@ import {
   CircuitBreaker,
   DEFAULT_PACING,
   detectBlockSignal,
+  gotoGuarded,
   jitteredDelayMs,
   SourceQueue,
   withOccasionalLongPause,
@@ -129,4 +130,42 @@ test("SourceQueue propagates a task's rejection without wedging later tasks on t
   );
   const result = await queue.run("google", async () => "still works");
   assert.equal(result, "still works");
+});
+
+type GuardedPage = Parameters<typeof gotoGuarded>[0];
+
+/** A browser page stand-in: `goto` answers with `status` (or null), the page text is `bodyText`. */
+function fakePage(status: number | null, bodyText: string): GuardedPage {
+  const response = status === null ? null : { status: () => status };
+  return {
+    goto: async () => response,
+    evaluate: async () => bodyText,
+  } as unknown as GuardedPage;
+}
+
+test("gotoGuarded trips the circuit breaker and throws on a 429", async () => {
+  const circuitBreaker = new CircuitBreaker();
+  await assert.rejects(gotoGuarded(fakePage(429, ""), "https://x.test", { source: "s", circuitBreaker }), /http429/);
+  assert.equal(circuitBreaker.isOpen("s"), true);
+});
+
+test("gotoGuarded trips on an 'unusual traffic' page even with status 200", async () => {
+  const circuitBreaker = new CircuitBreaker();
+  const page = fakePage(200, "Our systems have detected unusual traffic from your computer");
+  await assert.rejects(gotoGuarded(page, "https://x.test", { source: "s", circuitBreaker }));
+  assert.equal(circuitBreaker.getState("s")?.reason, "unusual_traffic");
+});
+
+test("gotoGuarded returns the response of a normal page and leaves the breaker closed", async () => {
+  const circuitBreaker = new CircuitBreaker();
+  const response = await gotoGuarded(fakePage(200, "normal page"), "https://x.test", { source: "s", circuitBreaker });
+  assert.equal(response?.status(), 200);
+  assert.equal(circuitBreaker.isOpen("s"), false);
+});
+
+test("gotoGuarded passes through a navigation without a response", async () => {
+  const circuitBreaker = new CircuitBreaker();
+  const response = await gotoGuarded(fakePage(null, ""), "https://x.test", { source: "s", circuitBreaker });
+  assert.equal(response, null);
+  assert.equal(circuitBreaker.isOpen("s"), false);
 });

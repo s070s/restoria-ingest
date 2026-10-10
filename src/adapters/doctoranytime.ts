@@ -27,7 +27,7 @@
  */
 
 import type { CircuitBreaker, SourceQueue } from "../core/browser.js";
-import { withSourceSession } from "../core/browser.js";
+import { gotoGuarded, withSourceSession } from "../core/browser.js";
 import type {
   CandidateRef,
   Location,
@@ -106,7 +106,7 @@ export function createDoctoranytimeAdapter(
           // (plan 02 §5 — this tool is always given a specific business,
           // never "browse every doctor"); this defaults to a general
           // listing slug as a placeholder for that caller-supplied value.
-          await page.goto(`https://www.doctoranytime.gr/s/Iatros/${area}`);
+          await gotoGuarded(page, `https://www.doctoranytime.gr/s/Iatros/${area}`, session);
           const links = await page.evaluate(() =>
             [...document.querySelectorAll<HTMLAnchorElement>('a[href*="/d/"]')].map((a) => ({
               href: a.href,
@@ -133,7 +133,7 @@ export function createDoctoranytimeAdapter(
       return withSourceSession(options.queue, session, async (context) => {
         const page = await context.newPage();
         try {
-          await page.goto(ref.profileUrl);
+          await gotoGuarded(page, ref.profileUrl, session);
           const blocks = await readJsonLd(page);
           const info = parseDoctoranytimeJsonLd(blocks);
           const scrapedAt = new Date().toISOString();

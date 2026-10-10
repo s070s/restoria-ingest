@@ -17,7 +17,7 @@
 
 import type { Page } from "playwright";
 import type { CircuitBreaker, SourceQueue } from "../core/browser.js";
-import { withSourceSession } from "../core/browser.js";
+import { gotoGuarded, withSourceSession } from "../core/browser.js";
 import type { Vertical } from "../core/canonical.js";
 import type {
   CandidateRef,
@@ -106,7 +106,7 @@ export function createGoogleAdapter(options: CreateGoogleAdapterOptions): Source
         const page = await context.newPage();
         try {
           const query = encodeURIComponent(discoveryQuery(vertical, location.area));
-          await page.goto(`https://www.google.com/search?q=${query}&tbm=lcl`);
+          await gotoGuarded(page, `https://www.google.com/search?q=${query}&tbm=lcl`, session);
           const raw = await page.evaluate(() =>
             [...document.querySelectorAll<HTMLAnchorElement>('a[href*="/maps/place/"]')].map(
               (a) => ({
@@ -135,7 +135,7 @@ export function createGoogleAdapter(options: CreateGoogleAdapterOptions): Source
       return withSourceSession(options.queue, session, async (context) => {
         const page = await context.newPage();
         try {
-          await page.goto(ref.profileUrl);
+          await gotoGuarded(page, ref.profileUrl, session);
           const place = await extractGooglePlaceFields(page);
           const scrapedAt = new Date().toISOString();
           return {
@@ -164,7 +164,7 @@ export function createGoogleAdapter(options: CreateGoogleAdapterOptions): Source
       return withSourceSession(options.queue, session, async (context) => {
         const page = await context.newPage();
         try {
-          await page.goto(ref.profileUrl);
+          await gotoGuarded(page, ref.profileUrl, session);
           const place = await extractGooglePlaceFields(page);
           const { verdict, reason } = classifyWebsiteCandidate(place.websiteUrl);
           return { verdict, websiteUrl: place.websiteUrl, reason };

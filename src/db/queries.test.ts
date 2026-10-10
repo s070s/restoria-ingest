@@ -3,21 +3,33 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { openDatabase } from "./index.js";
+import { closeDatabase, openDatabase } from "./index.js";
 import {
+  enqueueScrapeJob,
   findBusinessByNameAddress,
   findBusinessByPlaceId,
   getBusinessById,
+  inTransaction,
   listBusinessSources,
   listCatalogItems,
+  markScrapeJobStatus,
   upsertBusiness,
   upsertBusinessSource,
   upsertCatalogItem,
 } from "./queries.js";
 
+/** better-sqlite3 handles and statements made by these tests stay referenced until the
+ * process exits: on Node 24 the garbage collector can crash the test process
+ * ("(env) != nullptr") when it frees one mid-run. At exit they are freed safely. */
+const keptAlive: unknown[] = [];
+function keepAlive<T>(value: T): T {
+  keptAlive.push(value);
+  return value;
+}
+
 function withTempDb<T>(run: (db: ReturnType<typeof openDatabase>) => T): T {
   const dir = mkdtempSync(path.join(tmpdir(), "restoria-ingest-test-"));
-  const db = openDatabase(path.join(dir, "test.sqlite"));
+  const db = keepAlive(openDatabase(path.join(dir, "test.sqlite")));
   try {
     return run(db);
   } finally {
@@ -134,7 +146,7 @@ test("upsertBusiness with a null address is idempotent — a re-scrape updates i
     const id2 = upsertBusiness(db, { ...noAddressBusiness, phone: "2101234567" });
 
     assert.equal(id1, id2);
-    const { n } = db.prepare("SELECT COUNT(*) AS n FROM businesses").get() as { n: number };
+    const { n } = keepAlive(db.prepare("SELECT COUNT(*) AS n FROM businesses")).get() as { n: number };
     assert.equal(n, 1);
     assert.equal(getBusinessById(db, id1)?.phone, "2101234567");
   });
@@ -157,5 +169,86 @@ test("findBusinessByNameAddress treats a null address as a value, not a wildcard
     assert.equal(findBusinessByNameAddress(db, "dr x", null)?.id, idWithoutAddress);
     assert.equal(findBusinessByNameAddress(db, "dr x", "Main St 1")?.id, idWithAddress);
     assert.equal(findBusinessByNameAddress(db, "dr x", "Other St 2"), undefined);
+  });
+});
+
+test("openDatabase applies WAL + synchronous=NORMAL; closeDatabase closes the handle", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "restoria-ingest-test-"));
+  const db = keepAlive(openDatabase(path.join(dir, "test.sqlite")));
+  try {
+    assert.equal(keepAlive(db.prepare("PRAGMA journal_mode")).pluck().get(), "wal");
+    // SQLite reports synchronous as a number: 1 = NORMAL.
+    assert.equal(keepAlive(db.prepare("PRAGMA synchronous")).pluck().get(), 1);
+  } finally {
+    closeDatabase(db);
+    rmSync(dir, { recursive: true, force: true });
+  }
+  assert.equal(db.open, false);
+});
+
+test("inTransaction rolls back every write when the work throws", () => {
+  withTempDb((db) => {
+    assert.throws(
+      () =>
+        inTransaction(db, () => {
+          upsertBusiness(db, {
+            vertical: "doctor",
+            placeId: null,
+            name: "Dr. Rollback",
+            nameNorm: "dr rollback",
+            area: "Athens",
+            city: "Athens",
+          });
+          throw new Error("boom");
+        }),
+      /boom/,
+    );
+    const row = keepAlive(db.prepare("SELECT COUNT(*) AS count FROM businesses")).get() as { count: number };
+    assert.equal(row.count, 0);
+  });
+});
+
+test("prepared statements are compiled once per handle and then reused", () => {
+  withTempDb((db) => {
+    let prepareCalls = 0;
+    const originalPrepare = db.prepare.bind(db);
+    db.prepare = ((sql: string) => {
+      prepareCalls += 1;
+      return originalPrepare(sql);
+    }) as typeof db.prepare;
+
+    findBusinessByPlaceId(db, "place-1");
+    findBusinessByPlaceId(db, "place-2");
+    findBusinessByPlaceId(db, "place-3");
+
+    assert.equal(prepareCalls, 1);
+  });
+});
+
+test("enqueueScrapeJob is idempotent while a job is pending", () => {
+  withTempDb((db) => {
+    const job = { target: '{"profileUrl":"https://example.test/a"}', source: "fixture" };
+    const first = enqueueScrapeJob(db, job);
+    const second = enqueueScrapeJob(db, job);
+
+    assert.equal(first.created, true);
+    assert.equal(second.created, false);
+    assert.equal(second.id, first.id);
+    const row = keepAlive(db.prepare("SELECT COUNT(*) AS count FROM scrape_jobs")).get() as { count: number };
+    assert.equal(row.count, 1);
+  });
+});
+
+test("a done job does not block re-enqueueing the same target", () => {
+  withTempDb((db) => {
+    const job = { target: '{"profileUrl":"https://example.test/a"}', source: "fixture" };
+    const first = enqueueScrapeJob(db, job);
+    markScrapeJobStatus(db, first.id, "done");
+    const again = enqueueScrapeJob(db, job);
+
+    assert.equal(again.created, true);
+    assert.notEqual(again.id, first.id);
+    const row = keepAlive(db.prepare("SELECT COUNT(*) AS count FROM scrape_jobs")).get() as { count: number };
+    assert.equal(row.count, 2);
   });
 });

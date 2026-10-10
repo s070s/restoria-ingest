@@ -28,7 +28,9 @@ Every module above is filled in (p02-02 through p02-08) — no placeholder stubs
 ## Principles (plan 02 §2)
 
 Slow, human, invisible: a real browser, one target at a time, randomized delays, throwaway
-accounts, never parallel. This tool is not a critical-path dependency for provisioning a
+accounts, never parallel. Every adapter navigates through `gotoGuarded` (`core/browser.ts`): a 429,
+a CAPTCHA page or an "unusual traffic" page pauses that source for 6 h (its circuit breaker); waiting never uses up a job's retries. A job that
+fails 5 times (`MAX_ATTEMPTS` in `worker.ts`) is marked failed and never retried automatically. This tool is not a critical-path dependency for provisioning a
 site — Restoria's own intake form is the real content source; a scrape is optional seed data.
 
 ## Setup
@@ -41,12 +43,17 @@ npx playwright install chromium
 ## Run
 
 ```bash
-node src/worker.ts enqueue --source google --area Ηλιούπολη --name "Ο Υμηττός" --url https://...
-node src/worker.ts drain     # drains scrape_jobs one at a time, human-paced, until empty
+npm run worker -- enqueue --source google --area Ηλιούπολη --name "Ο Υμηττός" --url https://...
+npm run worker -- drain     # drains scrape_jobs one at a time, human-paced, until empty
 ```
 
-Local SQLite lives at `data/restoria-ingest.sqlite` (gitignored); browser profiles under
-`.profiles/<source>/` (also gitignored, NTFS-encrypted on Windows — see `core/browser.ts`).
+Enqueueing the same `--source`/`--url` (with the same name and area) twice while the first job is still
+pending is a no-op: it prints the existing row id.
+
+Local SQLite lives at `<repo>/data/restoria-ingest.sqlite` (+ `-wal`/`-shm` sidecars) and browser
+profiles under `<repo>/.profiles/<source>/` — both anchored to the repo root whatever the current
+folder, and both gitignored (`data/`, `*.sqlite*`, `.profiles/`). Encryption at rest: NTFS EFS on
+Windows — see `core/browser.ts`.
 
 ## Test
 

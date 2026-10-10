@@ -9,6 +9,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SCHEMA_PATH = fileURLToPath(new URL("./schema.sql", import.meta.url));
+/** Above SQLite's 5 s default, so `enqueue` waits for a `drain` that is mid-write
+ * instead of failing with SQLITE_BUSY. */
+const BUSY_TIMEOUT_MS = 15_000;
 
 /**
  * Open (creating if needed) the SQLite file at `filePath` and apply
@@ -17,9 +20,22 @@ const SCHEMA_PATH = fileURLToPath(new URL("./schema.sql", import.meta.url));
  */
 export function openDatabase(filePath: string): Database.Database {
   mkdirSync(path.dirname(filePath), { recursive: true });
-  const db = new Database(filePath);
-  db.pragma("journal_mode = WAL");
-  db.pragma("foreign_keys = ON");
+  const db = new Database(filePath, { timeout: BUSY_TIMEOUT_MS });
+  // `db.exec`, not `db.pragma`: `pragma()` builds a throwaway statement object, and
+  // on Node 24 the garbage collector can crash the process ("(env) != nullptr")
+  // when it frees one at the wrong moment. `exec` creates no such object.
+  // WAL + synchronous NORMAL never corrupts on a crash; a power loss may lose the
+  // last transactions, which is fine for data that can simply be scraped again.
+  db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY;");
   db.exec(readFileSync(SCHEMA_PATH, "utf8"));
   return db;
+}
+
+/** Refresh the query planner's statistics, then close the handle. */
+export function closeDatabase(db: Database.Database): void {
+  try {
+    db.exec("PRAGMA optimize");
+  } finally {
+    db.close();
+  }
 }

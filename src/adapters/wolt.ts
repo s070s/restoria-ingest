@@ -17,7 +17,7 @@
  */
 
 import type { CircuitBreaker, SourceQueue } from "../core/browser.js";
-import { withSourceSession } from "../core/browser.js";
+import { gotoGuarded, withSourceSession } from "../core/browser.js";
 import type {
   CandidateRef,
   Location,
@@ -92,7 +92,7 @@ export function createWoltAdapter(options: CreateWoltAdapterOptions): SourceAdap
       return withSourceSession(options.queue, session, async (context) => {
         const page = await context.newPage();
         try {
-          const response = await page.goto(ref.profileUrl);
+          const response = await gotoGuarded(page, ref.profileUrl, session);
           const payload = (await response?.json().catch(() => null)) as WoltVenuePayload | null;
           const info = parseWoltVenuePayload(payload ?? {});
           const scrapedAt = new Date().toISOString();
