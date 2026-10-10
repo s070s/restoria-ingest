@@ -19,8 +19,9 @@ function getBrowser(): Promise<Browser> {
   return browserPromise;
 }
 
-// One Chromium instance per test *file* (each file runs in its own
-// process under `node:test`) — closed once that file's tests finish.
+// `npm test` runs every file in ONE process (`--test-isolation=none`), so this module is loaded
+// once and all adapter files share one Chromium. This top-level `after()` belongs to the root
+// test, so it runs once, after the last file. With one file per process it closes that file's browser.
 after(async () => {
   if (!browserPromise) return;
   const browser = await browserPromise;

@@ -20,7 +20,6 @@ src/
     detect-website.ts  # NONE/MAYBE/HAS website-verdict heuristic
   db/                  # local SQLite schema + queries
   worker.ts            # drains scrape_jobs one at a time, sleeps
-playwright.config.ts
 ```
 
 Every module above is filled in (p02-02 through p02-08) — no placeholder stubs remain.
@@ -114,8 +113,14 @@ npm run purge -- --business-id 12 --include-client   # a client is refused unles
 ## Test
 
 ```bash
-npm test        # node:test via tsx — no live network, but adapter extractor
-                 # tests do launch a real headless Chromium against fixture HTML
-                 # (page.setContent, no navigation) for parity with production
+npm run test:unit   # about 6 s, no browser: core, db, worker and the adapters that need none
+npm test            # everything, about 13 s; boots ONE headless Chromium shared by all files
 npm run typecheck
 ```
+
+No live network in any of them. The adapter extractor tests launch a real headless Chromium against
+fixture HTML (`page.setContent`, no navigation) for parity with production. `npm test` runs every test file
+in one process (`--test-isolation=none`), so that Chromium starts once instead of once per file (it was about
+40 s). `test:unit` lists its files by hand: add a new test file that needs no browser to that list in
+`package.json`. Measured on 2026-10-10 on the Owner PC: `npm test` 40 s before, 13 s after;
+`test:unit` 12-19 s before (the same files, one process per file), 6 s after.
