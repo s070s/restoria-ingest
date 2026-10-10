@@ -23,6 +23,7 @@ import {
   inTransaction,
   markScrapeJobStatus,
   nextScrapeJob,
+  postponeScrapeJob,
   rescheduleScrapeJob,
   upsertBusiness,
   upsertBusinessSource,
@@ -66,6 +67,9 @@ const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const DEFAULT_DB_PATH = path.join(REPO_ROOT, "data", "restoria-ingest.sqlite");
 const DEFAULT_PROFILE_DIR = path.join(REPO_ROOT, ".profiles");
 const DEFAULT_IDLE_POLL_MS = 30_000;
+/** A job that fails this many times is marked "failed" and never retried
+ * automatically, so a permanently broken target stops being re-hit. */
+export const MAX_ATTEMPTS = 5;
 
 /**
  * Fold a successful scrape into the `businesses`/`business_sources` tables
@@ -146,6 +150,8 @@ export interface WorkerOptions {
   pacing?: PacingConfig;
   rngImpl?: () => number;
   nowImpl?: () => string;
+  /** Failed scrapes allowed before a job is marked "failed" for good (default MAX_ATTEMPTS). */
+  maxAttempts?: number;
 }
 
 export type DrainResult = "drained" | "skipped-circuit-open" | "failed" | "empty";
@@ -159,7 +165,7 @@ export async function drainOnce(options: WorkerOptions): Promise<DrainResult> {
   if (options.circuitBreaker.isOpen(job.source)) {
     const state = options.circuitBreaker.getState(job.source);
     const resumeAt = state?.resumeAt ?? new Date(Date.now() + 60 * 60 * 1000).toISOString();
-    rescheduleScrapeJob(
+    postponeScrapeJob(
       options.db,
       job.id,
       resumeAt,
@@ -200,6 +206,23 @@ export async function drainOnce(options: WorkerOptions): Promise<DrainResult> {
     return "drained";
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+
+    // `gotoGuarded` trips the breaker on a 429 / CAPTCHA page: wait out the
+    // cooldown instead of giving up — being blocked says nothing about the target.
+    const blockedUntil = options.circuitBreaker.isOpen(job.source)
+      ? options.circuitBreaker.getState(job.source)?.resumeAt
+      : undefined;
+    if (blockedUntil) {
+      rescheduleScrapeJob(options.db, job.id, blockedUntil, message);
+      return "failed";
+    }
+
+    const attemptsSoFar = job.attempts + 1;
+    if (attemptsSoFar >= (options.maxAttempts ?? MAX_ATTEMPTS)) {
+      markScrapeJobStatus(options.db, job.id, "failed", `gave up after ${attemptsSoFar} attempts: ${message}`);
+      return "failed";
+    }
+
     const pacing = options.pacing ?? DEFAULT_PACING;
     const backoffMs = withOccasionalLongPause(pacing, pacing.betweenBusinesses, options.rngImpl);
     rescheduleScrapeJob(options.db, job.id, new Date(Date.now() + backoffMs).toISOString(), message);

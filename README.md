@@ -29,7 +29,8 @@ Every module above is filled in (p02-02 through p02-08) — no placeholder stubs
 
 Slow, human, invisible: a real browser, one target at a time, randomized delays, throwaway
 accounts, never parallel. Every adapter navigates through `gotoGuarded` (`core/browser.ts`): a 429,
-a CAPTCHA page or an "unusual traffic" page pauses that source for 6 h (its circuit breaker). This tool is not a critical-path dependency for provisioning a
+a CAPTCHA page or an "unusual traffic" page pauses that source for 6 h (its circuit breaker); waiting never uses up a job's retries. A job that
+fails 5 times (`MAX_ATTEMPTS` in `worker.ts`) is marked failed and never retried automatically. This tool is not a critical-path dependency for provisioning a
 site — Restoria's own intake form is the real content source; a scrape is optional seed data.
 
 ## Setup

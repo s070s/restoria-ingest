@@ -456,10 +456,18 @@ export function markScrapeJobStatus(
   );
 }
 
+/** Move a job that was never tried (its source's circuit breaker is open) to
+ * a later `next_run_at` — unlike `rescheduleScrapeJob` it does not count an
+ * attempt, so waiting out a cooldown never uses up the job's retry budget. */
+export function postponeScrapeJob(db: Database.Database, id: number, nextRunAt: string, reason: string): void {
+  statement(db,
+    `UPDATE scrape_jobs SET status = 'pending', last_error = ?, next_run_at = ? WHERE id = ?`,
+  ).run(reason, nextRunAt, id);
+}
+
 /** Put a job back to `pending` at a new `next_run_at` after a failed
- * attempt (backoff) or a skipped one (its source's circuit breaker is
- * open) — `markScrapeJobStatus` alone can't reschedule since it never
- * touches `next_run_at`. */
+ * attempt (backoff) — `markScrapeJobStatus` alone can't reschedule since it
+ * never touches `next_run_at`. */
 export function rescheduleScrapeJob(
   db: Database.Database,
   id: number,
