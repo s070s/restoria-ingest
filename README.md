@@ -54,8 +54,11 @@ pending is a no-op: it prints the existing row id.
 
 Local SQLite lives at `<repo>/data/restoria-ingest.sqlite` (+ `-wal`/`-shm` sidecars) and browser
 profiles under `<repo>/.profiles/<source>/` — both anchored to the repo root whatever the current
-folder, and both gitignored (`data/`, `*.sqlite*`, `.profiles/`). Encryption at rest: NTFS EFS on
-Windows — see `core/browser.ts`.
+folder, and both gitignored (`data/`, `*.sqlite*`, `.profiles/`). On Windows Pro/Enterprise the profile
+dir is NTFS-EFS-encrypted automatically. On Windows **Home** (this PC) EFS does not exist: the worker prints a
+clear warning (once per source) and carries on, relying on Chromium's own cookie encryption and on BitLocker
+device encryption if it is on. Set `RESTORIA_INGEST_REQUIRE_ENCRYPTED_PROFILE=1` in the shell to make it refuse
+to launch a browser without EFS (see `core/browser.ts`).
 
 ## Test
 
