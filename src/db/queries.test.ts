@@ -18,9 +18,18 @@ import {
   upsertCatalogItem,
 } from "./queries.js";
 
+/** better-sqlite3 handles and statements made by these tests stay referenced until the
+ * process exits: on Node 24 the garbage collector can crash the test process
+ * ("(env) != nullptr") when it frees one mid-run. At exit they are freed safely. */
+const keptAlive: unknown[] = [];
+function keepAlive<T>(value: T): T {
+  keptAlive.push(value);
+  return value;
+}
+
 function withTempDb<T>(run: (db: ReturnType<typeof openDatabase>) => T): T {
   const dir = mkdtempSync(path.join(tmpdir(), "restoria-ingest-test-"));
-  const db = openDatabase(path.join(dir, "test.sqlite"));
+  const db = keepAlive(openDatabase(path.join(dir, "test.sqlite")));
   try {
     return run(db);
   } finally {
@@ -137,7 +146,7 @@ test("upsertBusiness with a null address is idempotent — a re-scrape updates i
     const id2 = upsertBusiness(db, { ...noAddressBusiness, phone: "2101234567" });
 
     assert.equal(id1, id2);
-    const { n } = db.prepare("SELECT COUNT(*) AS n FROM businesses").get() as { n: number };
+    const { n } = keepAlive(db.prepare("SELECT COUNT(*) AS n FROM businesses")).get() as { n: number };
     assert.equal(n, 1);
     assert.equal(getBusinessById(db, id1)?.phone, "2101234567");
   });
@@ -165,11 +174,11 @@ test("findBusinessByNameAddress treats a null address as a value, not a wildcard
 
 test("openDatabase applies WAL + synchronous=NORMAL; closeDatabase closes the handle", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "restoria-ingest-test-"));
-  const db = openDatabase(path.join(dir, "test.sqlite"));
+  const db = keepAlive(openDatabase(path.join(dir, "test.sqlite")));
   try {
-    assert.equal(db.pragma("journal_mode", { simple: true }), "wal");
+    assert.equal(keepAlive(db.prepare("PRAGMA journal_mode")).pluck().get(), "wal");
     // SQLite reports synchronous as a number: 1 = NORMAL.
-    assert.equal(db.pragma("synchronous", { simple: true }), 1);
+    assert.equal(keepAlive(db.prepare("PRAGMA synchronous")).pluck().get(), 1);
   } finally {
     closeDatabase(db);
     rmSync(dir, { recursive: true, force: true });
@@ -194,7 +203,7 @@ test("inTransaction rolls back every write when the work throws", () => {
         }),
       /boom/,
     );
-    const row = db.prepare("SELECT COUNT(*) AS count FROM businesses").get() as { count: number };
+    const row = keepAlive(db.prepare("SELECT COUNT(*) AS count FROM businesses")).get() as { count: number };
     assert.equal(row.count, 0);
   });
 });
@@ -225,7 +234,7 @@ test("enqueueScrapeJob is idempotent while a job is pending", () => {
     assert.equal(first.created, true);
     assert.equal(second.created, false);
     assert.equal(second.id, first.id);
-    const row = db.prepare("SELECT COUNT(*) AS count FROM scrape_jobs").get() as { count: number };
+    const row = keepAlive(db.prepare("SELECT COUNT(*) AS count FROM scrape_jobs")).get() as { count: number };
     assert.equal(row.count, 1);
   });
 });
@@ -239,7 +248,7 @@ test("a done job does not block re-enqueueing the same target", () => {
 
     assert.equal(again.created, true);
     assert.notEqual(again.id, first.id);
-    const row = db.prepare("SELECT COUNT(*) AS count FROM scrape_jobs").get() as { count: number };
+    const row = keepAlive(db.prepare("SELECT COUNT(*) AS count FROM scrape_jobs")).get() as { count: number };
     assert.equal(row.count, 2);
   });
 });
