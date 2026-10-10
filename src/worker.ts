@@ -15,7 +15,7 @@ import { CircuitBreaker, DEFAULT_PACING, SourceQueue, withOccasionalLongPause, t
 import { normalizeName } from "./core/dedupe.js";
 import type { CandidateRef, SourceAdapter } from "./core/SourceAdapter.js";
 import type { Vertical } from "./core/canonical.js";
-import { openDatabase } from "./db/index.js";
+import { closeDatabase, openDatabase } from "./db/index.js";
 import {
   enqueueScrapeJob,
   findBusinessByNameAddress,
@@ -260,13 +260,13 @@ async function main(): Promise<void> {
         'usage: npm run worker -- enqueue --source <name> --area <area> --name "<business>" --url <profileUrl> [--vertical restaurant|doctor]',
       );
       process.exitCode = 1;
-      db.close();
+      closeDatabase(db);
       return;
     }
     const ref: CandidateRef = { source, vertical, externalId: url, name, area, profileUrl: url };
     const id = enqueueScrapeJob(db, { target: JSON.stringify(ref), source });
     console.log(`enqueued scrape_jobs row ${id} for "${name}" (${source})`);
-    db.close();
+    closeDatabase(db);
     return;
   }
 
@@ -275,13 +275,13 @@ async function main(): Promise<void> {
     const circuitBreaker = new CircuitBreaker();
     console.log("draining scrape_jobs — Ctrl+C to stop");
     await drainLoop({ db, queue, circuitBreaker, profileDir: DEFAULT_PROFILE_DIR });
-    db.close();
+    closeDatabase(db);
     return;
   }
 
   console.error("usage: npm run worker -- <enqueue|drain> ...");
   process.exitCode = 1;
-  db.close();
+  closeDatabase(db);
 }
 
 // `pathToFileURL` (not a hand-built "file://" string) so this comparison

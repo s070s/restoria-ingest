@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { openDatabase } from "./index.js";
+import { closeDatabase, openDatabase } from "./index.js";
 import {
   findBusinessByNameAddress,
   findBusinessByPlaceId,
@@ -158,4 +158,18 @@ test("findBusinessByNameAddress treats a null address as a value, not a wildcard
     assert.equal(findBusinessByNameAddress(db, "dr x", "Main St 1")?.id, idWithAddress);
     assert.equal(findBusinessByNameAddress(db, "dr x", "Other St 2"), undefined);
   });
+});
+
+test("openDatabase applies WAL + synchronous=NORMAL; closeDatabase closes the handle", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "restoria-ingest-test-"));
+  const db = openDatabase(path.join(dir, "test.sqlite"));
+  try {
+    assert.equal(db.pragma("journal_mode", { simple: true }), "wal");
+    // SQLite reports synchronous as a number: 1 = NORMAL.
+    assert.equal(db.pragma("synchronous", { simple: true }), 1);
+  } finally {
+    closeDatabase(db);
+    rmSync(dir, { recursive: true, force: true });
+  }
+  assert.equal(db.open, false);
 });
