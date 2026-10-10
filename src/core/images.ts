@@ -26,6 +26,55 @@ export const TEMPLATE_MASTER_WIDTH = 1600;
  * (mozjpeg was tried and measured ~1.7x slower here, so it is left off.) */
 const JPEG_QUALITY = 85;
 
+/** Largest image download accepted (20 MB) — a real photo is far smaller. */
+export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+
+/** Every sharp() call on untrusted bytes uses these options: 50 megapixels caps a
+ * "decompression bomb" (a tiny file that expands to a huge image). sharp's default
+ * `failOn: "warning"` (its strictest level) already rejects corrupt files. */
+export const SHARP_INPUT_OPTIONS = { limitInputPixels: 50_000_000 };
+
+const MAX_SLUG_LENGTH = 80;
+
+/** Hosts that point at this computer or a private network: loopback, private IPv4
+ * ranges, link-local, IPv6 loopback/unique-local/link-local, and .local/.internal
+ * names. A public name that resolves to a private address is not caught here. */
+const PRIVATE_HOST =
+  /^(localhost$|127\.|10\.|0\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.0\.0\.0$|\[(::1?|f[cd][0-9a-f]*:.*|fe80:.*)\]$)|\.(local|internal|localhost)$/i;
+
+/** Throw unless `url` is an http(s) address on a public host; returns the parsed URL. */
+export function assertSafeImageUrl(url: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error(`refusing image url (unparseable): ${url}`);
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(`refusing image url (scheme ${parsed.protocol}): ${url}`);
+  }
+  if (PRIVATE_HOST.test(parsed.hostname)) {
+    throw new Error(`refusing image url (private/loopback host): ${url}`);
+  }
+  return parsed;
+}
+
+/** A file-name-safe slug: keeps letters and digits of any script (Greek item names
+ * stay readable) and turns everything else into "-", so it can never contain a
+ * path separator or a ".." that escapes the business folder. */
+export function safeSlug(slug: string): string {
+  const cleaned = slug
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, MAX_SLUG_LENGTH);
+  if (!cleaned) {
+    throw new Error(`slug "${slug}" has no safe characters`);
+  }
+  return cleaned;
+}
+
 export interface NormalizeResult {
   filePath: string;
   phash: string;
@@ -44,7 +93,7 @@ export interface NormalizeResult {
 export async function averageHash(buffer: Buffer): Promise<string> {
   // `.rotate()` applies the EXIF orientation first, so a rotated re-download
   // hashes the same as the upright master `normalizeAndStore` stored.
-  const { data } = await sharp(buffer)
+  const { data } = await sharp(buffer, SHARP_INPUT_OPTIONS)
     .rotate()
     .grayscale()
     .resize(8, 8, { fit: "fill" })
@@ -106,7 +155,7 @@ export async function normalizeAndStore(
   businessDir: string,
   slug: string,
 ): Promise<NormalizeResult> {
-  const source = sharp(buffer).rotate();
+  const source = sharp(buffer, SHARP_INPUT_OPTIONS).rotate();
   const metadata = await source.metadata();
   // The width after EXIF rotation: a portrait photo stored sideways is narrower once upright.
   const uprightWidth = metadata.autoOrient?.width ?? metadata.width ?? TEMPLATE_MASTER_WIDTH;
@@ -118,7 +167,11 @@ export async function normalizeAndStore(
 
   await mkdir(businessDir, { recursive: true });
   const extension = isPng ? "png" : "jpg";
-  const filePath = path.join(businessDir, `${slug}.${extension}`);
+  const filePath = path.join(businessDir, `${safeSlug(slug)}.${extension}`);
+  // Second guard: the file must sit directly inside the business folder.
+  if (path.dirname(path.resolve(filePath)) !== path.resolve(businessDir)) {
+    throw new Error("image path escaped businessDir");
+  }
   await writeFile(filePath, encoded);
 
   return {
@@ -129,11 +182,48 @@ export async function normalizeAndStore(
   };
 }
 
+/** Throw unless the response says it is a raster image (SVG can carry scripts). */
+function assertImageContentType(url: string, response: Response): void {
+  const header = response.headers.get("content-type") ?? "";
+  const type = header.split(";")[0].trim().toLowerCase();
+  if (!type.startsWith("image/") || type === "image/svg+xml") {
+    throw new Error(`refusing ${url}: content-type "${type || "(none)"}"`);
+  }
+}
+
+/** Read the whole body, but stop and throw as soon as it passes MAX_IMAGE_BYTES. */
+async function readBodyWithLimit(url: string, response: Response): Promise<Buffer> {
+  const declaredBytes = Number(response.headers.get("content-length") ?? 0);
+  if (declaredBytes > MAX_IMAGE_BYTES) {
+    throw new Error(`refusing ${url}: ${declaredBytes} bytes > MAX_IMAGE_BYTES`);
+  }
+  if (!response.body) {
+    return Buffer.alloc(0);
+  }
+
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  const reader = response.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    totalBytes += value.byteLength;
+    if (totalBytes > MAX_IMAGE_BYTES) {
+      await reader.cancel();
+      throw new Error(`refusing ${url}: body exceeded MAX_IMAGE_BYTES`);
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
+
 /**
  * Download `url` and normalize+store it, or return `null` if it's a
  * near-duplicate (by perceptual hash) of an already-stored image for the
  * same business — `existingHashes` is whatever `business_media.phash`
  * values `db/queries.ts`'s `listBusinessMedia` already has on file.
+ * Untrusted input: only public http(s) URLs, only raster image types, at most
+ * MAX_IMAGE_BYTES, and every decode capped by SHARP_INPUT_OPTIONS.
  */
 export async function downloadAndDedupe(
   url: string,
@@ -142,11 +232,17 @@ export async function downloadAndDedupe(
   existingHashes: string[],
   fetchImpl: typeof fetch = fetch,
 ): Promise<NormalizeResult | null> {
-  const response = await fetchImpl(url);
+  assertSafeImageUrl(url);
+  const response = await fetchImpl(url, { redirect: "follow" });
+  // A redirect may have landed somewhere else: check the final address too.
+  if (response.url) {
+    assertSafeImageUrl(response.url);
+  }
   if (!response.ok) {
     throw new Error(`failed to download ${url}: ${response.status}`);
   }
-  const buffer = Buffer.from(await response.arrayBuffer());
+  assertImageContentType(url, response);
+  const buffer = await readBodyWithLimit(url, response);
   const hash = await averageHash(buffer);
   if (existingHashes.some((existing) => isDuplicateHash(hash, existing))) {
     return null;
