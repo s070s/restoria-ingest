@@ -41,12 +41,14 @@ npx playwright install chromium
 ## Run
 
 ```bash
-node src/worker.ts enqueue --source google --area Ηλιούπολη --name "Ο Υμηττός" --url https://...
-node src/worker.ts drain     # drains scrape_jobs one at a time, human-paced, until empty
+npm run worker -- enqueue --source google --area Ηλιούπολη --name "Ο Υμηττός" --url https://...
+npm run worker -- drain     # drains scrape_jobs one at a time, human-paced, until empty
 ```
 
-Local SQLite lives at `data/restoria-ingest.sqlite` (gitignored); browser profiles under
-`.profiles/<source>/` (also gitignored, NTFS-encrypted on Windows — see `core/browser.ts`).
+Local SQLite lives at `<repo>/data/restoria-ingest.sqlite` (+ `-wal`/`-shm` sidecars) and browser
+profiles under `<repo>/.profiles/<source>/` — both anchored to the repo root whatever the current
+folder, and both gitignored (`data/`, `*.sqlite*`, `.profiles/`). Encryption at rest: NTFS EFS on
+Windows — see `core/browser.ts`.
 
 ## Test
 

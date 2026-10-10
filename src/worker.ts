@@ -5,11 +5,12 @@
  * Restoria waits on it, and it has no owning UI, just this CLI.
  *
  * Usage:
- *   node src/worker.ts enqueue --source google --area Ηλιούπολη --name "Ο Υμηττός" --url https://...
- *   node src/worker.ts drain
+ *   npm run worker -- enqueue --source google --area Ηλιούπολη --name "Ο Υμηττός" --url https://...
+ *   npm run worker -- drain
  */
 
-import { pathToFileURL } from "node:url";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { CircuitBreaker, DEFAULT_PACING, SourceQueue, withOccasionalLongPause, type PacingConfig } from "./core/browser.js";
 import { normalizeName } from "./core/dedupe.js";
 import type { CandidateRef, SourceAdapter } from "./core/SourceAdapter.js";
@@ -58,8 +59,11 @@ export const DEFAULT_ADAPTER_FACTORIES: Record<string, AdapterFactory> = {
   vrisko: createVriskoAdapter,
 };
 
-const DEFAULT_DB_PATH = "data/restoria-ingest.sqlite";
-const DEFAULT_PROFILE_DIR = ".profiles";
+const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
+// Anchored to the repo root (not the current folder) so `data/` and `.profiles/`
+// always land inside this repo, where `.gitignore` covers them.
+const DEFAULT_DB_PATH = path.join(REPO_ROOT, "data", "restoria-ingest.sqlite");
+const DEFAULT_PROFILE_DIR = path.join(REPO_ROOT, ".profiles");
 const DEFAULT_IDLE_POLL_MS = 30_000;
 
 /**
@@ -253,7 +257,7 @@ async function main(): Promise<void> {
     const vertical = (parseFlag(args, "--vertical") ?? "restaurant") as Vertical;
     if (!source || !area || !name || !url) {
       console.error(
-        'usage: node src/worker.ts enqueue --source <name> --area <area> --name "<business>" --url <profileUrl> [--vertical restaurant|doctor]',
+        'usage: npm run worker -- enqueue --source <name> --area <area> --name "<business>" --url <profileUrl> [--vertical restaurant|doctor]',
       );
       process.exitCode = 1;
       db.close();
@@ -275,7 +279,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  console.error("usage: node src/worker.ts <enqueue|drain> ...");
+  console.error("usage: npm run worker -- <enqueue|drain> ...");
   process.exitCode = 1;
   db.close();
 }
