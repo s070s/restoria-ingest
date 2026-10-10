@@ -5,12 +5,14 @@ import path from "node:path";
 import { test } from "node:test";
 import { closeDatabase, openDatabase } from "./index.js";
 import {
+  enqueueScrapeJob,
   findBusinessByNameAddress,
   findBusinessByPlaceId,
   getBusinessById,
   inTransaction,
   listBusinessSources,
   listCatalogItems,
+  markScrapeJobStatus,
   upsertBusiness,
   upsertBusinessSource,
   upsertCatalogItem,
@@ -211,5 +213,33 @@ test("prepared statements are compiled once per handle and then reused", () => {
     findBusinessByPlaceId(db, "place-3");
 
     assert.equal(prepareCalls, 1);
+  });
+});
+
+test("enqueueScrapeJob is idempotent while a job is pending", () => {
+  withTempDb((db) => {
+    const job = { target: '{"profileUrl":"https://example.test/a"}', source: "fixture" };
+    const first = enqueueScrapeJob(db, job);
+    const second = enqueueScrapeJob(db, job);
+
+    assert.equal(first.created, true);
+    assert.equal(second.created, false);
+    assert.equal(second.id, first.id);
+    const row = db.prepare("SELECT COUNT(*) AS count FROM scrape_jobs").get() as { count: number };
+    assert.equal(row.count, 1);
+  });
+});
+
+test("a done job does not block re-enqueueing the same target", () => {
+  withTempDb((db) => {
+    const job = { target: '{"profileUrl":"https://example.test/a"}', source: "fixture" };
+    const first = enqueueScrapeJob(db, job);
+    markScrapeJobStatus(db, first.id, "done");
+    const again = enqueueScrapeJob(db, job);
+
+    assert.equal(again.created, true);
+    assert.notEqual(again.id, first.id);
+    const row = db.prepare("SELECT COUNT(*) AS count FROM scrape_jobs").get() as { count: number };
+    assert.equal(row.count, 2);
   });
 });

@@ -103,7 +103,7 @@ test("drainOnce dispatches to the right adapter by source, upserts, and marks th
 
 test("drainOnce reschedules with backoff on adapter failure, without crashing", () =>
   withTempDb(async (db) => {
-    const jobId = enqueueScrapeJob(db, { target: JSON.stringify(fixtureRef()), source: "fixture" });
+    const { id: jobId } = enqueueScrapeJob(db, { target: JSON.stringify(fixtureRef()), source: "fixture" });
 
     const result = await drainOnce({
       db,

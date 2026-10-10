@@ -45,6 +45,9 @@ npm run worker -- enqueue --source google --area Ηλιούπολη --name "Ο �
 npm run worker -- drain     # drains scrape_jobs one at a time, human-paced, until empty
 ```
 
+Enqueueing the same `--source`/`--url` (with the same name and area) twice while the first job is still
+pending is a no-op: it prints the existing row id.
+
 Local SQLite lives at `<repo>/data/restoria-ingest.sqlite` (+ `-wal`/`-shm` sidecars) and browser
 profiles under `<repo>/.profiles/<source>/` — both anchored to the repo root whatever the current
 folder, and both gitignored (`data/`, `*.sqlite*`, `.profiles/`). Encryption at rest: NTFS EFS on

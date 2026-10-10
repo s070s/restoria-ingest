@@ -270,8 +270,9 @@ async function main(): Promise<void> {
       return;
     }
     const ref: CandidateRef = { source, vertical, externalId: url, name, area, profileUrl: url };
-    const id = enqueueScrapeJob(db, { target: JSON.stringify(ref), source });
-    console.log(`enqueued scrape_jobs row ${id} for "${name}" (${source})`);
+    const { id, created } = enqueueScrapeJob(db, { target: JSON.stringify(ref), source });
+    const action = created ? "enqueued" : "already queued as";
+    console.log(`${action} scrape_jobs row ${id} for "${name}" (${source})`);
     closeDatabase(db);
     return;
   }

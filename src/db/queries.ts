@@ -406,12 +406,29 @@ export interface EnqueueScrapeJobInput {
   nextRunAt?: string;
 }
 
-export function enqueueScrapeJob(db: Database.Database, input: EnqueueScrapeJobInput): number {
+export interface EnqueueScrapeJobResult {
+  id: number;
+  /** `false` when the same (source, target) was already pending — no new row. */
+  created: boolean;
+}
+
+/** Idempotent while a job is pending: enqueueing the same (source, target)
+ * twice returns the existing row instead of scraping the business twice. */
+export function enqueueScrapeJob(db: Database.Database, input: EnqueueScrapeJobInput): EnqueueScrapeJobResult {
   const result = statement(db,
-      `INSERT INTO scrape_jobs (target, source, status, attempts, next_run_at) VALUES (?, ?, 'pending', 0, ?)`,
+      `INSERT INTO scrape_jobs (target, source, status, attempts, next_run_at) VALUES (?, ?, 'pending', 0, ?)
+       ON CONFLICT (source, target) WHERE status = 'pending' DO NOTHING`,
     )
     .run(input.target, input.source, input.nextRunAt ?? new Date().toISOString());
-  return Number(result.lastInsertRowid);
+  if (result.changes > 0) {
+    return { id: Number(result.lastInsertRowid), created: true };
+  }
+
+  const existing = statement(db,
+      `SELECT id FROM scrape_jobs WHERE source = ? AND target = ? AND status = 'pending'`,
+    )
+    .get(input.source, input.target) as { id: number };
+  return { id: existing.id, created: false };
 }
 
 /** The oldest due `pending` job, if any — `worker.ts` (p02-07) drains these
