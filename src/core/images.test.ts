@@ -141,3 +141,25 @@ test("downloadAndDedupe throws when the fetch fails", () =>
     const fakeFetch = (async () => new Response(null, { status: 404 })) as unknown as typeof fetch;
     await assert.rejects(downloadAndDedupe("https://example.test/missing.jpg", dir, "x", [], fakeFetch));
   }));
+
+test("an EXIF-rotated re-download of a stored image is a duplicate", () =>
+  withTempDir(async (dir) => {
+    const photo = await makeGradientImage(64, 48, 7);
+    // Orientation 6 = "rotate 90° clockwise to display": same photo, stored sideways.
+    const rotated = await sharp(photo).withMetadata({ orientation: 6 }).toBuffer();
+    // The stored master is upright (rotation applied); the re-download is the same sideways file.
+    const stored = await normalizeAndStore(rotated, dir, "first-download");
+    const fakeFetch = (async () => new Response(toBodyInit(rotated), { status: 200 })) as unknown as typeof fetch;
+
+    const result = await downloadAndDedupe("https://example.test/r.jpg", dir, "r", [stored.phash], fakeFetch);
+
+    assert.equal(result, null);
+  }));
+
+test("normalizeAndStore reports the encoded width and height", () =>
+  withTempDir(async (dir) => {
+    const big = await makeTestImage(2400, 1600, { r: 200, g: 130, b: 70 });
+    const result = await normalizeAndStore(big, dir, "big");
+    assert.equal(result.width, 1600);
+    assert.equal(result.height, 1067);
+  }));

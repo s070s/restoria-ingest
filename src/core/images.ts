@@ -13,7 +13,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 
@@ -21,6 +21,10 @@ import sharp from "sharp";
  * this pipeline's floor, so a stored master is never too small to derive
  * every responsive variant from without upscaling. */
 export const TEMPLATE_MASTER_WIDTH = 1600;
+
+/** Master JPEG quality: high enough that the site build's own re-encode stays clean.
+ * (mozjpeg was tried and measured ~1.7x slower here, so it is left off.) */
+const JPEG_QUALITY = 85;
 
 export interface NormalizeResult {
   filePath: string;
@@ -38,7 +42,10 @@ export interface NormalizeResult {
  * thing to audit before it ever touches a real scrape.
  */
 export async function averageHash(buffer: Buffer): Promise<string> {
+  // `.rotate()` applies the EXIF orientation first, so a rotated re-download
+  // hashes the same as the upright master `normalizeAndStore` stored.
   const { data } = await sharp(buffer)
+    .rotate()
     .grayscale()
     .resize(8, 8, { fit: "fill" })
     .raw()
@@ -101,22 +108,24 @@ export async function normalizeAndStore(
 ): Promise<NormalizeResult> {
   const source = sharp(buffer).rotate();
   const metadata = await source.metadata();
-  const width = metadata.width ?? TEMPLATE_MASTER_WIDTH;
-  const resized = width > TEMPLATE_MASTER_WIDTH ? source.resize({ width: TEMPLATE_MASTER_WIDTH }) : source;
-  const format = metadata.format === "png" ? "png" : "jpeg";
-  const encoded = await (format === "png" ? resized.png() : resized.jpeg({ quality: 85 })).toBuffer();
-  const outMeta = await sharp(encoded).metadata();
+  // The width after EXIF rotation: a portrait photo stored sideways is narrower once upright.
+  const uprightWidth = metadata.autoOrient?.width ?? metadata.width ?? TEMPLATE_MASTER_WIDTH;
+  const resized = uprightWidth > TEMPLATE_MASTER_WIDTH ? source.resize({ width: TEMPLATE_MASTER_WIDTH }) : source;
+  const isPng = metadata.format === "png";
+  const encoder = isPng ? resized.png({ compressionLevel: 9 }) : resized.jpeg({ quality: JPEG_QUALITY });
+  // `resolveWithObject` returns the output size too, so the encoded file is not parsed a second time.
+  const { data: encoded, info } = await encoder.toBuffer({ resolveWithObject: true });
 
-  mkdirSync(businessDir, { recursive: true });
-  const ext = format === "png" ? "png" : "jpg";
-  const filePath = path.join(businessDir, `${slug}.${ext}`);
-  writeFileSync(filePath, encoded);
+  await mkdir(businessDir, { recursive: true });
+  const extension = isPng ? "png" : "jpg";
+  const filePath = path.join(businessDir, `${slug}.${extension}`);
+  await writeFile(filePath, encoded);
 
   return {
     filePath,
     phash: await averageHash(encoded),
-    width: outMeta.width ?? 0,
-    height: outMeta.height ?? 0,
+    width: info.width,
+    height: info.height,
   };
 }
 
