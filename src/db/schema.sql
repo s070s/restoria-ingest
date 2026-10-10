@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS businesses (
   website_verdict TEXT,
   website_url TEXT,
   quality_score REAL NOT NULL DEFAULT 0,
+  -- 1 = a client of the Owner: kept for ever by `purge`. 0 = a prospect (see src/db/purge.ts).
+  is_client INTEGER NOT NULL DEFAULT 0,
   first_seen_at TEXT NOT NULL,
   last_seen_at TEXT NOT NULL,
   updated_at TEXT NOT NULL

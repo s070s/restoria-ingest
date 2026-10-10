@@ -227,12 +227,61 @@ export class CircuitBreaker {
  * protection is Chromium's own DPAPI-encrypted cookie store plus BitLocker device
  * encryption if it is on. `launchSourceSession` therefore warns clearly instead of
  * blocking the Owner, and refuses only when REQUIRE_ENCRYPTED_PROFILE_ENV is "1".
+ *
+ * Whole-disk encryption counts (Owner decision 2026-10-10): when EFS is unavailable, the
+ * drive holding the profile folder is asked whether BitLocker / "Device encryption" is on
+ * (`isDriveDeviceEncrypted`). If it is, the status is "device-encrypted": no warning, and
+ * strict mode accepts it. If the answer is "off" or cannot be found out, the old warning stays.
  */
-export type ProfileEncryptionStatus = "encrypted" | "unsupported" | "failed" | "not-win32";
+export type ProfileEncryptionStatus = "encrypted" | "device-encrypted" | "unsupported" | "failed" | "not-win32";
 
 export interface EncryptDeps {
   exec?: (file: string, args: string[]) => string;
   platform?: NodeJS.Platform;
+}
+
+/** A command that has not answered after this long is treated as "unknown". */
+const COMMAND_TIMEOUT_MS = 30_000;
+
+/** What Windows Explorer reports for a drive whose BitLocker protection is switched on. */
+const BITLOCKER_PROTECTION_ON = "1";
+
+/** A path on a lettered drive, such as "C:\Users\...". Anything else (a network path) is not checked. */
+const DRIVE_LETTER_PATTERN = /^([A-Za-z]):/;
+
+function runCommand(file: string, args: string[]): string {
+  return execFileSync(file, args, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: COMMAND_TIMEOUT_MS,
+  });
+}
+
+/**
+ * True when the drive that holds `dir` has BitLocker / Windows "Device encryption" switched on.
+ * It asks Explorer's shell for the drive's "BitLocker protection" property, which needs no admin
+ * rights (`manage-bde -status` does). Any doubt (not Windows, a network path, the command fails,
+ * an unexpected answer) returns false, so the caller keeps today's warning.
+ */
+export function isDriveDeviceEncrypted(dir: string, deps: EncryptDeps = {}): boolean {
+  const platform = deps.platform ?? process.platform;
+  if (platform !== "win32") return false;
+
+  const driveMatch = DRIVE_LETTER_PATTERN.exec(path.resolve(dir));
+  if (!driveMatch) return false;
+  // The letter is validated above (one A-Z character), so it is safe to put in the command text.
+  const driveLetter = driveMatch[1].toUpperCase();
+  const script =
+    `(New-Object -ComObject Shell.Application).NameSpace('${driveLetter}:')` +
+    ".Self.ExtendedProperty('System.Volume.BitLockerProtection')";
+
+  const exec = deps.exec ?? runCommand;
+  try {
+    const answer = exec("powershell", ["-NoProfile", "-NonInteractive", "-Command", script]);
+    return answer.trim() === BITLOCKER_PROTECTION_ON;
+  } catch {
+    return false;
+  }
 }
 
 /** Set to "1" to make a launch fail when the profile dir could not be EFS-encrypted. */
@@ -245,8 +294,17 @@ export function ensureProfileDirEncrypted(dir: string, deps: EncryptDeps = {}): 
   const platform = deps.platform ?? process.platform;
   if (platform !== "win32") return "not-win32";
 
-  const exec =
-    deps.exec ?? ((file, args) => execFileSync(file, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
+  const exec = deps.exec ?? runCommand;
+  const efsStatus = tryEncryptWithEfs(dir, exec);
+  if (efsStatus === "encrypted") return "encrypted";
+  // EFS did not work: whole-disk encryption of the drive protects against the same threat.
+  return isDriveDeviceEncrypted(dir, { exec, platform }) ? "device-encrypted" : efsStatus;
+}
+
+function tryEncryptWithEfs(
+  dir: string,
+  exec: (file: string, args: string[]) => string,
+): "encrypted" | "unsupported" | "failed" {
   let output: string;
   try {
     output = exec("cipher", ["/e", "/s:" + dir]);
@@ -262,7 +320,7 @@ export function ensureProfileDirEncrypted(dir: string, deps: EncryptDeps = {}): 
 const warnedProfileDirs = new Set<string>();
 
 /**
- * What to do with the encryption status of `dir`: nothing for "encrypted"/"not-win32",
+ * What to do with the encryption status of `dir`: nothing for "encrypted"/"device-encrypted"/"not-win32",
  * refuse (throw) when the Owner asked for strict mode, otherwise warn once and go on.
  */
 export function enforceProfileEncryption(
@@ -270,10 +328,10 @@ export function enforceProfileEncryption(
   status: ProfileEncryptionStatus,
   env: Record<string, string | undefined> = process.env,
 ): void {
-  if (status === "encrypted" || status === "not-win32") return;
+  if (status === "encrypted" || status === "device-encrypted" || status === "not-win32") return;
   if (env[REQUIRE_ENCRYPTED_PROFILE_ENV] === "1") {
     throw new Error(
-      `[browser] profile dir ${dir} is not EFS-encrypted (${status}) and ${REQUIRE_ENCRYPTED_PROFILE_ENV}=1 is set — refusing to launch`,
+      `[browser] profile dir ${dir} is not EFS-encrypted and its drive is not known to be encrypted (${status}), and ${REQUIRE_ENCRYPTED_PROFILE_ENV}=1 is set — refusing to launch`,
     );
   }
   if (warnedProfileDirs.has(dir)) return;

@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "worker": "tsx src/worker.ts",
+    "purge": "tsx src/worker.ts purge",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test src/**/*.test.ts"
   },

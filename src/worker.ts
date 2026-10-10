@@ -7,6 +7,8 @@
  * Usage:
  *   npm run worker -- enqueue --source google --area Ηλιούπολη --name "Ο Υμηττός" --url https://...
  *   npm run worker -- drain
+ *   npm run purge [-- --dry-run]    (forget old data, see src/db/purge.ts)
+ *   npm run worker -- mark-client --id 12 | --name "Dr Name" [--undo]
  */
 
 import path from "node:path";
@@ -24,15 +26,19 @@ import { normalizeName } from "./core/dedupe.js";
 import type { CandidateRef, SourceAdapter } from "./core/SourceAdapter.js";
 import type { Vertical } from "./core/canonical.js";
 import { closeDatabase, openDatabase } from "./db/index.js";
+import { runPurge } from "./db/purge.js";
 import {
   enqueueScrapeJob,
   findBusinessByNameAddress,
+  findBusinessesByNameNorm,
   findBusinessByPlaceId,
   inTransaction,
   markScrapeJobStatus,
   nextScrapeJob,
   postponeScrapeJob,
+  getBusinessById,
   rescheduleScrapeJob,
+  setBusinessIsClient,
   upsertBusiness,
   upsertBusinessSource,
   type ScrapeJobRow,
@@ -73,6 +79,8 @@ const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 // Anchored to the repo root (not the current folder) so `data/` and `.profiles/`
 // always land inside this repo, where `.gitignore` covers them.
 const DEFAULT_DB_PATH = path.join(REPO_ROOT, "data", "restoria-ingest.sqlite");
+/** Downloaded images live in <mediaDir>/<businessId>/; `purge` deletes files only inside it. */
+const DEFAULT_MEDIA_DIR = path.join(REPO_ROOT, "data", "media");
 const DEFAULT_PROFILE_DIR = path.join(REPO_ROOT, ".profiles");
 const DEFAULT_IDLE_POLL_MS = 30_000;
 /** A job that fails this many times is marked "failed" and never retried
@@ -295,6 +303,39 @@ export function installShutdownHandlers(controller: AbortController): void {
 
 // --- CLI ---
 
+/**
+ * Mark (or with --undo, unmark) one business as a client, so `purge` never deletes it.
+ * Finds it by --id, or by --name (exact, ignoring case and accents); an ambiguous name lists the ids.
+ * Returns the lines to print and whether it worked.
+ */
+export function markClientCommand(
+  db: ReturnType<typeof openDatabase>,
+  args: string[],
+): { lines: string[]; ok: boolean } {
+  const idFlag = parseFlag(args, "--id");
+  const nameFlag = parseFlag(args, "--name");
+  const isClient = !args.includes("--undo");
+  if (!idFlag && !nameFlag) {
+    return { lines: ['usage: npm run worker -- mark-client (--id <number> or --name "<business>") [--undo]'], ok: false };
+  }
+
+  const matches = idFlag
+    ? [getBusinessById(db, Number(idFlag))].filter((business) => business !== undefined)
+    : findBusinessesByNameNorm(db, normalizeName(nameFlag ?? ""));
+  if (matches.length === 0) {
+    return { lines: ["no business found"], ok: false };
+  }
+  if (matches.length > 1) {
+    const choices = matches.map((business) => `  --id ${business.id}  ${business.name} (${business.area})`);
+    return { lines: ["several businesses have that name, pick one with --id:", ...choices], ok: false };
+  }
+
+  const business = matches[0];
+  setBusinessIsClient(db, business.id, isClient);
+  const label = isClient ? "marked as a client (kept for ever)" : "marked as a prospect again";
+  return { lines: [`#${business.id} ${business.name} (${business.area}) ${label}`], ok: true };
+}
+
 function parseFlag(args: string[], flag: string): string | undefined {
   const index = args.indexOf(flag);
   return index === -1 ? undefined : args[index + 1];
@@ -338,7 +379,26 @@ async function main(): Promise<void> {
     return;
   }
 
-  console.error("usage: npm run worker -- <enqueue|drain> ...");
+  if (command === "purge") {
+    const dryRun = args.includes("--dry-run");
+    for (const line of runPurge(db, { dryRun, mediaRoot: DEFAULT_MEDIA_DIR })) {
+      console.log(line);
+    }
+    closeDatabase(db);
+    return;
+  }
+
+  if (command === "mark-client") {
+    const outcome = markClientCommand(db, args);
+    for (const line of outcome.lines) {
+      console.log(line);
+    }
+    process.exitCode = outcome.ok ? 0 : 1;
+    closeDatabase(db);
+    return;
+  }
+
+  console.error("usage: npm run worker -- <enqueue|drain|purge|mark-client> ...");
   process.exitCode = 1;
   closeDatabase(db);
 }
