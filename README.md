@@ -60,6 +60,20 @@ clear warning (once per source) and carries on, relying on Chromium's own cookie
 device encryption if it is on. Set `RESTORIA_INGEST_REQUIRE_ENCRYPTED_PROFILE=1` in the shell to make it refuse
 to launch a browser without EFS (see `core/browser.ts`).
 
+## Local data & personal data
+
+| Where | What | Personal data? |
+|---|---|---|
+| `data/restoria-ingest.sqlite` (+`-wal`/`-shm`) → `businesses` | name, phone, email, address, lat/lng, website verdict | yes for the doctor vertical (natural persons) |
+| … → `business_sources` (`raw_json`, `url`, `followers`) | per-source parsed payload (JSON-LD blocks, follower counts, parsed fields such as the vrisko phone) — never full page text | yes (same fields) |
+| … → `business_media`, `data/media/<businessId>/` (once the image pipeline is wired) | downloaded public photos | possibly (doctor portraits) |
+| … → `catalog_items` | menu / service names, prices, photos | no |
+| `.profiles/<source>/` | Chromium profile of the throwaway account (cookies, local storage) | no client data |
+
+Retention: there is no purge command yet. Rows stay until the operator deletes them (delete the SQLite file to
+forget everything, or remove one `businesses` row — its sources, media and catalog rows go with it). How long
+to keep them is the operator's decision (todo h31-10). The tool is local-only; nothing is uploaded anywhere.
+
 ## Test
 
 ```bash
