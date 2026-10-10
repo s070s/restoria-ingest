@@ -198,7 +198,7 @@ async function removeWhenReleased(dir: string): Promise<void> {
   const attempts = 25;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
       return;
     } catch (error) {
       if (attempt === attempts) throw error;
@@ -227,7 +227,7 @@ function withTempDir(check: (dir: string) => void): void {
   try {
     check(dir);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 }
 
