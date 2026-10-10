@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import Database from "better-sqlite3";
-import { markClientCommand } from "../worker.js";
+import { markClientCommand, purgeCommand } from "../worker.js";
 import { closeDatabase, openDatabase } from "./index.js";
 import {
   PROSPECT_RETENTION_DAYS,
@@ -252,4 +252,74 @@ test("mark-client finds a business by id or exact name, lists ambiguous names, a
     assert.equal(getBusinessById(world.db, firstId)?.is_client, 0);
     assert.equal(markClientCommand(world.db, ["--id", "9999"]).ok, false);
     assert.equal(markClientCommand(world.db, []).ok, false);
+  }));
+
+test("purge --business-id erases one recent business completely, and leaves the others", () =>
+  withTempWorld((world) => {
+    const targetId = addBusiness(world, "Dr Erase Me", 1, 1);
+    const otherId = addBusiness(world, "Dr Keep Me", 1, 1);
+    const imagePath = addImage(world, targetId);
+    const otherImagePath = addImage(world, otherId);
+
+    const outcome = purgeCommand(world.db, ["--business-id", String(targetId)], world.mediaRoot);
+
+    assert.equal(outcome.ok, true);
+    assert.match(outcome.lines.join(" | "), /deleted #\d+ Dr Erase Me/);
+    assert.equal(getBusinessById(world.db, targetId), undefined);
+    assert.deepEqual(listBusinessSources(world.db, targetId), []);
+    assert.deepEqual(listBusinessMedia(world.db, targetId), []);
+    assert.equal(existsSync(imagePath), false);
+    assert.ok(getBusinessById(world.db, otherId));
+    assert.ok(existsSync(otherImagePath));
+  }));
+
+test("purge --business-id --dry-run changes nothing", () =>
+  withTempWorld((world) => {
+    const targetId = addBusiness(world, "Dr Dry", 1, 1);
+    const imagePath = addImage(world, targetId);
+
+    const outcome = purgeCommand(world.db, ["--business-id", String(targetId), "--dry-run"], world.mediaRoot);
+
+    assert.equal(outcome.ok, true);
+    assert.match(outcome.lines.join(" | "), /would delete #\d+ Dr Dry/);
+    assert.ok(getBusinessById(world.db, targetId));
+    assert.ok(existsSync(imagePath));
+  }));
+
+test("purge --business-id refuses a client unless --include-client is given", () =>
+  withTempWorld((world) => {
+    const clientId = addBusiness(world, "Dr Client", 1, 1);
+    setBusinessIsClient(world.db, clientId, true);
+
+    const refused = purgeCommand(world.db, ["--business-id", String(clientId)], world.mediaRoot);
+    assert.equal(refused.ok, false);
+    assert.match(refused.lines.join(" | "), /--include-client/);
+    assert.ok(getBusinessById(world.db, clientId));
+
+    const allowed = purgeCommand(world.db, ["--business-id", String(clientId), "--include-client"], world.mediaRoot);
+    assert.equal(allowed.ok, true);
+    assert.equal(getBusinessById(world.db, clientId), undefined);
+  }));
+
+test("purge --business-id rejects a missing, unknown or invalid id", () =>
+  withTempWorld((world) => {
+    addBusiness(world, "Dr Safe", 1, 1);
+
+    assert.equal(purgeCommand(world.db, ["--business-id", "9999"], world.mediaRoot).ok, false);
+    assert.equal(purgeCommand(world.db, ["--business-id", "abc"], world.mediaRoot).ok, false);
+    assert.equal(purgeCommand(world.db, ["--business-id"], world.mediaRoot).ok, false);
+    assert.equal(purgeCommand(world.db, ["--business-id", "0"], world.mediaRoot).ok, false);
+    assert.equal((world.db.prepare("SELECT COUNT(*) AS n FROM businesses").get() as { n: number }).n, 1);
+  }));
+
+test("purge without --business-id still applies the retention rules", () =>
+  withTempWorld((world) => {
+    const oldId = addBusiness(world, "Dr Old", 400, 400);
+    const recentId = addBusiness(world, "Dr Recent", 1, 1);
+
+    const outcome = purgeCommand(world.db, [], world.mediaRoot);
+
+    assert.equal(outcome.ok, true);
+    assert.equal(getBusinessById(world.db, oldId), undefined);
+    assert.ok(getBusinessById(world.db, recentId));
   }));

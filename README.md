@@ -103,6 +103,14 @@ npm run purge                # does it, and prints what was deleted
 The database changes are one transaction (all or nothing). Image files are removed afterwards, and only
 inside `data/media/`; a file stored anywhere else is listed as "could not remove" and left alone.
 
+Erase one business now, for example after an erasure request (works on a business scraped yesterday too):
+
+```bash
+npm run purge -- --business-id 12 --dry-run   # shows what would go: the row, its sources, media, catalog rows and image files
+npm run purge -- --business-id 12             # does it
+npm run purge -- --business-id 12 --include-client   # a client is refused unless you add this
+```
+
 ## Test
 
 ```bash

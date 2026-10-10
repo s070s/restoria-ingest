@@ -17,7 +17,7 @@
 import type Database from "better-sqlite3";
 import { rmSync } from "node:fs";
 import path from "node:path";
-import { inTransaction, statement } from "./queries.js";
+import { getBusinessById, inTransaction, statement, type BusinessRow } from "./queries.js";
 
 export const PROSPECT_RETENTION_DAYS = 365;
 export const RAW_EXTRAS_RETENTION_DAYS = 90;
@@ -95,6 +95,17 @@ function listImageFiles(db: Database.Database, prospects: ExpiredProspect[]): st
     }
   }
   return [...files];
+}
+
+/** Read-only: the plan that forgets ONE business completely (an erasure request), whatever its age. */
+export function buildPurgePlanForBusiness(db: Database.Database, business: BusinessRow): PurgePlan {
+  const target: ExpiredProspect = {
+    id: business.id,
+    name: business.name,
+    area: business.area,
+    lastScrapeAt: business.last_seen_at,
+  };
+  return { prospects: [target], rawExtrasSourceIds: [], imageFiles: listImageFiles(db, [target]) };
 }
 
 /**
@@ -183,4 +194,38 @@ export function runPurge(
   }
   const result = applyPurgePlan(db, plan, options.mediaRoot);
   return describePurge(plan, result);
+}
+
+/**
+ * Forget ONE business completely, by id (an erasure request). Unlike the age rule this also works
+ * on a business scraped yesterday. A client is refused unless `includeClient` is set, so a mistyped
+ * id cannot wipe a client by accident. Returns the lines to print and whether it worked.
+ */
+export function runPurgeBusiness(
+  db: Database.Database,
+  options: { businessId: number; dryRun: boolean; includeClient: boolean; mediaRoot: string },
+): { lines: string[]; ok: boolean } {
+  const business = getBusinessById(db, options.businessId);
+  if (!business) {
+    return { lines: [`no business found with id ${options.businessId}`], ok: false };
+  }
+  if (business.is_client === 1 && !options.includeClient) {
+    const hint = "it is a client; add --include-client to erase it anyway";
+    return { lines: [`#${business.id} ${business.name} not purged: ${hint}`], ok: false };
+  }
+
+  const plan = buildPurgePlanForBusiness(db, business);
+  const dryRunNote = options.dryRun ? ["dry run: nothing is deleted"] : [];
+  const result = options.dryRun ? null : applyPurgePlan(db, plan, options.mediaRoot);
+  const verb = result ? "deleted" : "would delete";
+  const imageCount = result ? result.imageFilesDeleted : plan.imageFiles.length;
+  const lines = [
+    ...dryRunNote,
+    `${verb} #${business.id} ${business.name} (${business.area}) with its sources, media and catalog rows`,
+    `${verb} ${imageCount} image file(s)`,
+  ];
+  for (const skippedPath of result?.skippedPaths ?? []) {
+    lines.push(`  ! could not remove ${skippedPath}`);
+  }
+  return { lines, ok: true };
 }
