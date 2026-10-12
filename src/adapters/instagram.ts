@@ -2,8 +2,8 @@
  * Instagram adapter (plan 02 §3): follower-count capture for the verdict
  * heuristic + `presence`, from a **public profile page's `og:description`
  * meta tag** — no login needed. Verified live this session (2026-09-07)
- * against `instagram.com/efoodgr`: the tag reads exactly "122K Followers,
- * 8 Following, 3,799 Posts - ...", which `extractFollowerCount` (in
+ * against a public business profile: the tag has the form "2.5K Followers,
+ * 8 Following, 99 Posts - ...", which `extractFollowerCount` (in
  * `_shared.ts`) parses directly.
  *
  * This adapter deliberately does NOT try to extract the profile's
@@ -53,7 +53,7 @@ export function createInstagramAdapter(options: CreateInstagramAdapterOptions): 
 
     /** Enrichment-only (plan 02 §3's table: link-in-bio capture, not a
      * discovery source) — a handle has to come from somewhere else
-     * (Google's knowledge panel, e-food's/the operator's own notes)
+     * (Google's knowledge panel, the operator's own notes)
      * before this adapter has anything to scrape. */
     async discover(_location: Location): Promise<CandidateRef[]> {
       throw new Error(

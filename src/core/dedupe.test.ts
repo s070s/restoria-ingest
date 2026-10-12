@@ -9,12 +9,12 @@ import {
 } from "./dedupe.js";
 
 test("normalizeName strips diacritics and case", () => {
-  assert.equal(normalizeName("Ο Υμηττός"), normalizeName("ο υμηττος"));
+  assert.equal(normalizeName("Ιατρείο Παπαδόπουλος"), normalizeName("ιατρειο παπαδοπουλος"));
 });
 
 test("normalizeName drops punctuation and collapses whitespace", () => {
-  assert.equal(normalizeName("Café-Bar!"), "cafe bar");
-  assert.equal(normalizeName("  Ο   Υμηττός  "), normalizeName("Ο Υμηττός"));
+  assert.equal(normalizeName("Clinique Étoile-Nord!"), "clinique etoile nord");
+  assert.equal(normalizeName("  Ιατρείο   Παπαδόπουλος  "), normalizeName("Ιατρείο Παπαδόπουλος"));
 });
 
 test("computeDedupeKey prefers place_id when present", () => {
@@ -23,8 +23,8 @@ test("computeDedupeKey prefers place_id when present", () => {
 });
 
 test("computeDedupeKey falls back to normalized name+address+area, stable across case/whitespace", () => {
-  const a = computeDedupeKey({ name: "Ο Υμηττός", address: "Οδός 1", area: "Ηλιούπολη" });
-  const b = computeDedupeKey({ name: "  ο   υμηττος  ", address: "οδος 1", area: "ηλιουπολη" });
+  const a = computeDedupeKey({ name: "Ιατρείο Παπαδόπουλος", address: "Οδός 1", area: "Ηλιούπολη" });
+  const b = computeDedupeKey({ name: "  ιατρειο   παπαδοπουλος  ", address: "οδος 1", area: "ηλιουπολη" });
   assert.deepEqual(a, b);
 });
 
@@ -54,17 +54,17 @@ test("isProspect is true for NONE/MAYBE and false once verdicted HAS or unclassi
 });
 
 test("mergeSourcedField picks the higher-priority source regardless of argument order", () => {
-  const priority = ["google", "efood"];
+  const priority = ["google", "doctoranytime"];
   const fromGoogle = {
     value: "2101234567",
     provenance: { source: "google", scrapedAt: "2026-01-01T00:00:00Z" },
   };
-  const fromEfood = {
+  const fromDoctoranytime = {
     value: "2109999999",
-    provenance: { source: "efood", scrapedAt: "2026-06-01T00:00:00Z" },
+    provenance: { source: "doctoranytime", scrapedAt: "2026-06-01T00:00:00Z" },
   };
-  assert.equal(mergeSourcedField(fromGoogle, fromEfood, priority), fromGoogle);
-  assert.equal(mergeSourcedField(fromEfood, fromGoogle, priority), fromGoogle);
+  assert.equal(mergeSourcedField(fromGoogle, fromDoctoranytime, priority), fromGoogle);
+  assert.equal(mergeSourcedField(fromDoctoranytime, fromGoogle, priority), fromGoogle);
 });
 
 test("mergeSourcedField falls back to the newer scrape when neither source is ranked", () => {

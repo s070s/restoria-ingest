@@ -10,7 +10,7 @@ import type { CanonicalBusiness, Sourced, WebsiteVerdict } from "./canonical.js"
 
 /**
  * Normalize a name for dedup/lookup: diacritics stripped (Greek and Latin
- * — "Ο Υμηττός" and "O Ymittos" must land on the same key), lowercased,
+ * — "Ιατρείο Παπαδόπουλος" and "ιατρειο παπαδοπουλος" must land on the same key), lowercased,
  * punctuation dropped, whitespace collapsed. Greek final-sigma (ς) is
  * unaffected — it carries no combining accent, so NFD decomposition only
  * ever strips accented vowels (ά→α, ή→η, ...) and Latin diacritics, never
@@ -87,8 +87,8 @@ export function isProspect(websiteVerdict: WebsiteVerdict | null): boolean {
 /**
  * A source-priority list — earlier entries win a field-level conflict.
  * Configurable per field kind since no one source is authoritative for
- * everything (plan 02 §5's example: Google for `phone`, e-food for
- * `hours`).
+ * everything (plan 02 §5's example: Google for `phone`, another
+ * source for `hours`).
  */
 export type SourcePriority = string[];
 
@@ -117,8 +117,7 @@ export function mergeSourcedField<T>(
 /**
  * Merge every shared, provenance-carrying scalar field of two partial
  * `CanonicalBusiness` records using one priority list. Vertical-tagged
- * `catalog` fields are NOT merged here — a restaurant's menu or a doctor's
- * service list is unioned/deduped by slug directly against
+ * `catalog` fields are NOT merged here — a doctor's service list is unioned/deduped by slug directly against
  * `db/queries.ts`'s `upsertCatalogItem` (already idempotent per item), not
  * folded field-by-field like a scalar.
  */
