@@ -5,7 +5,7 @@
  * Restoria waits on it, and it has no owning UI, just this CLI.
  *
  * Usage:
- *   npm run worker -- enqueue --source google --area Ηλιούπολη --name "Ο Υμηττός" --url https://...
+ *   npm run worker -- enqueue --source google --area Ηλιούπολη --name "Dr Example" --url https://...
  *   npm run worker -- drain
  *   npm run purge [-- --dry-run]    (forget old data, see src/db/purge.ts)
  *   npm run purge -- --business-id 12 [--dry-run] [--include-client]    (erase one business now)
@@ -25,7 +25,7 @@ import {
 } from "./core/browser.js";
 import { normalizeName } from "./core/dedupe.js";
 import type { CandidateRef, SourceAdapter } from "./core/SourceAdapter.js";
-import type { Vertical } from "./core/canonical.js";
+import { DEFAULT_VERTICAL, isVertical } from "./core/canonical.js";
 import { closeDatabase, openDatabase } from "./db/index.js";
 import { runPurge, runPurgeBusiness } from "./db/purge.js";
 import {
@@ -45,13 +45,11 @@ import {
   type ScrapeJobRow,
 } from "./db/queries.js";
 import { createDoctoranytimeAdapter } from "./adapters/doctoranytime.js";
-import { createEfoodAdapter } from "./adapters/efood.js";
 import { createFacebookAdapter } from "./adapters/facebook.js";
 import { createGoogleAdapter } from "./adapters/google.js";
 import { createInstagramAdapter } from "./adapters/instagram.js";
 import { createTiktokAdapter } from "./adapters/tiktok.js";
 import { createVriskoAdapter } from "./adapters/vrisko.js";
-import { createWoltAdapter } from "./adapters/wolt.js";
 import { createXrysosOdigosAdapter } from "./adapters/xrysos-odigos.js";
 
 export interface AdapterFactoryOptions {
@@ -65,8 +63,6 @@ export type AdapterFactory = (options: AdapterFactoryOptions) => SourceAdapter;
 /** Every registered source, keyed by the same string `scrape_jobs.source`
  * stores (each adapter's own exported `SOURCE` constant). */
 export const DEFAULT_ADAPTER_FACTORIES: Record<string, AdapterFactory> = {
-  efood: createEfoodAdapter,
-  wolt: createWoltAdapter,
   google: createGoogleAdapter,
   instagram: createInstagramAdapter,
   facebook: createFacebookAdapter,
@@ -98,9 +94,8 @@ export const MAX_ATTEMPTS = 5;
  * `mergeCanonicalFields` support — wiring that in is worth doing once
  * multiple sources routinely scrape the *same* business and disagree, which
  * isn't exercised yet. Catalog items (menu/services) aren't upserted here
- * either: no adapter's `scrape()` currently returns them in `fields` (see
- * `efood.ts`'s docblock) — this is a known gap for a later pass, not
- * silently dropped by oversight.
+ * either: no adapter's `scrape()` currently returns them in `fields` — this
+ * is a known gap for a later pass, not silently dropped by oversight.
  *
  * Identity, inherited from `db/queries.ts`'s `upsertBusiness`: a business
  * with a `place_id` (only ever true for `google.ts`, see below) matches
@@ -373,10 +368,10 @@ async function main(): Promise<void> {
     const area = parseFlag(args, "--area");
     const name = parseFlag(args, "--name");
     const url = parseFlag(args, "--url");
-    const vertical = (parseFlag(args, "--vertical") ?? "restaurant") as Vertical;
-    if (!source || !area || !name || !url) {
+    const vertical = parseFlag(args, "--vertical") ?? DEFAULT_VERTICAL;
+    if (!source || !area || !name || !url || !isVertical(vertical)) {
       console.error(
-        'usage: npm run worker -- enqueue --source <name> --area <area> --name "<business>" --url <profileUrl> [--vertical restaurant|doctor]',
+        'usage: npm run worker -- enqueue --source <name> --area <area> --name "<business>" --url <profileUrl> [--vertical doctor]',
       );
       process.exitCode = 1;
       closeDatabase(db);

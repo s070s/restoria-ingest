@@ -19,10 +19,8 @@ test("fixture: an owned domain -> HAS", () => {
   assert.match(result.reason, /example-clinic\.gr/);
 });
 
-test("fixture: an efood-only business -> NONE", () => {
-  const result = classifyWebsiteCandidate(
-    "https://www.e-food.gr/delivery/ilioupoli/psitopoleio-o-ymittos-8568900",
-  );
+test("fixture: a doctor whose only link is a Golden Guide profile -> NONE", () => {
+  const result = classifyWebsiteCandidate("https://www.xo.gr/profile/profile-1/el/");
   assert.equal(result.verdict, "NONE");
 });
 
@@ -39,7 +37,6 @@ test("fixture: a doctor whose only link is doctoranytime -> NONE", () => {
 });
 
 test("classifyWebsiteCandidate: other aggregator/social/link-in-bio domains -> NONE", () => {
-  assert.equal(classifyWebsiteCandidate("https://wolt.com/en/grc/venue/x").verdict, "NONE");
   assert.equal(classifyWebsiteCandidate("https://www.instagram.com/handle/").verdict, "NONE");
   assert.equal(classifyWebsiteCandidate("https://www.facebook.com/handle/").verdict, "NONE");
   assert.equal(classifyWebsiteCandidate("https://linktr.ee/handle").verdict, "NONE");
@@ -48,12 +45,12 @@ test("classifyWebsiteCandidate: other aggregator/social/link-in-bio domains -> N
 });
 
 test("combineWebsiteVerdicts: the first non-MAYBE candidate wins", () => {
-  const result = combineWebsiteVerdicts([null, "https://www.example-clinic.gr/", "https://wolt.com/x"]);
+  const result = combineWebsiteVerdicts([null, "https://www.example-clinic.gr/", "https://www.instagram.com/x"]);
   assert.equal(result.verdict, "HAS");
 });
 
 test("combineWebsiteVerdicts: a later NONE does not override an earlier HAS", () => {
-  const result = combineWebsiteVerdicts(["https://www.example-clinic.gr/", "https://wolt.com/x"]);
+  const result = combineWebsiteVerdicts(["https://www.example-clinic.gr/", "https://www.instagram.com/x"]);
   assert.equal(result.verdict, "HAS");
 });
 

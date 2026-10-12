@@ -19,8 +19,8 @@ export interface Location {
 export interface CandidateRef {
   source: string;
   vertical: Vertical;
-  /** The source's own id for this business (Google `place_id`, an e-food
-   * restaurant slug, a doctoranytime profile id, ...). */
+  /** The source's own id for this business (Google `place_id`, a
+   * doctoranytime profile id, ...). */
   externalId: string;
   name: string;
   area: string;
@@ -44,14 +44,14 @@ export interface SourceRecord {
 export interface WebsiteVerdictResult {
   verdict: WebsiteVerdict;
   websiteUrl: string | null;
-  /** Human-readable justification (e.g. "google website field is an efood
-   * link"), stored for the operator to audit false NONE/HAS calls. */
+  /** Human-readable justification (e.g. "google website field is a
+   * directory link"), stored for the operator to audit false NONE/HAS calls. */
   reason: string;
 }
 
 /** Shared contract every `src/adapters/*.ts` source implements (plan 02 §4). */
 export interface SourceAdapter {
-  /** This adapter's source name, e.g. "efood", "google", "doctoranytime". */
+  /** This adapter's source name, e.g. "google", "doctoranytime". */
   readonly source: string;
   discover(location: Location, vertical: Vertical): Promise<CandidateRef[]>;
   scrape(ref: CandidateRef): Promise<SourceRecord>;

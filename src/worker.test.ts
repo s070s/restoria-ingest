@@ -30,9 +30,9 @@ function withTempDb<T>(run: (db: ReturnType<typeof openDatabase>) => Promise<T>)
 function fixtureRef(overrides: Partial<CandidateRef> = {}): CandidateRef {
   return {
     source: "fixture",
-    vertical: "restaurant",
+    vertical: "doctor",
     externalId: "fixture-1",
-    name: "Fixture Taverna",
+    name: "Fixture Doctor",
     area: "Ηλιούπολη",
     profileUrl: "https://example.test/fixture-1",
     ...overrides,
@@ -102,7 +102,7 @@ test("drainOnce dispatches to the right adapter by source, upserts, and marks th
     assert.equal(nextScrapeJob(db), undefined); // no longer pending
 
     const business = getBusinessById(db, 1);
-    assert.equal(business?.name, "Fixture Taverna");
+    assert.equal(business?.name, "Fixture Doctor");
     assert.equal(business?.phone, "2109901234");
 
     const sources = listBusinessSources(db, 1);
