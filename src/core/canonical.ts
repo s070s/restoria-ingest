@@ -3,12 +3,22 @@
  * scrape output folds into (plan 02 §4). Maps to the site repo's
  * `content.json` schema (`src/lib/schema.ts` in `Restoria`) so a scrape can
  * pour straight into a template preset or a new site's `content.json` —
- * the shapes below mirror that schema's `RestaurantCatalog`/`DoctorPractice`
- * branches field-for-field, so the future `CanonicalBusiness -> content.json`
- * mapper (plan 26/27) is a reshape, not a redesign.
+ * the shapes below mirror that schema's `DoctorPractice` branch
+ * field-for-field, so the future `CanonicalBusiness -> content.json` mapper
+ * (plan 26/27) is a reshape, not a redesign.
  */
 
-export type Vertical = "restaurant" | "doctor";
+/** Supported verticals. A new one (clinic, pharmacy, ...) is one more entry here plus one more
+ * branch in `CanonicalCatalog`. */
+export const VERTICALS = ["doctor"] as const;
+
+export type Vertical = (typeof VERTICALS)[number];
+
+export const DEFAULT_VERTICAL: Vertical = "doctor";
+
+export function isVertical(value: string): value is Vertical {
+  return (VERTICALS as readonly string[]).includes(value);
+}
 
 /** Bilingual text, matching the site repo's `Localized` shape. */
 export interface Localized {
@@ -22,7 +32,7 @@ export type WebsiteVerdict = "NONE" | "MAYBE" | "HAS";
  * Which source produced a value, and when. Carried per-field (not just
  * per-record) so a merge across sources (plan 02 §5) can apply the
  * source-priority list field by field — e.g. Google wins for `phone`, but
- * e-food wins for `hours` — and so no field silently claims a provenance it
+ * another source wins for `hours` — and so no field silently claims a provenance it
  * doesn't have.
  */
 export interface Provenance {
@@ -38,33 +48,6 @@ export interface Sourced<T> {
 export interface Coords {
   lat: number;
   lng: number;
-}
-
-// --- restaurant catalog (mirrors `RestaurantCatalog` in the site's schema.ts) ---
-
-export interface RestaurantCatalogCategory {
-  slug: string;
-  name: Localized;
-  order: number;
-}
-
-export interface RestaurantCatalogItem {
-  slug: string;
-  categorySlug: string;
-  name: Localized;
-  description: Localized;
-  price: number;
-  priceLabel: string | null;
-  /** Local file path once `images.ts` (p02-04) has downloaded + normalized it. */
-  photo: string | null;
-  popular: boolean;
-  source: string;
-  scrapedAt: string;
-}
-
-export interface RestaurantCatalog {
-  categories: RestaurantCatalogCategory[];
-  items: RestaurantCatalogItem[];
 }
 
 // --- doctor practice (mirrors `DoctorPractice` in the site's schema.ts) ---
@@ -96,12 +79,11 @@ export interface DoctorPracticeCatalog {
 
 /**
  * The vertical-tagged catalog half of a `CanonicalBusiness` — a
- * discriminated union so a restaurant record can never be read as if it had
- * `practice`-shaped data, and vice versa (the same discipline as the site
- * repo's own `ContentSchema` union).
+ * discriminated union (one branch today) so a record can never be read as if it had
+ * another vertical's data once more verticals are added (the same discipline as the
+ * site repo's own `ContentSchema` union).
  */
 export type CanonicalCatalog =
-  | { vertical: "restaurant"; catalog: RestaurantCatalog }
   | { vertical: "doctor"; catalog: DoctorPracticeCatalog };
 
 /**
@@ -110,8 +92,6 @@ export type CanonicalCatalog =
  * block (plan 14).
  */
 export type PresenceKey =
-  | "efood"
-  | "wolt"
   | "google"
   | "googleMaps"
   | "doctoranytime"
@@ -148,8 +128,8 @@ export type CanonicalBusiness = {
 
 /**
  * The `identity`/`contact`/`presence` shape every `content.json` shares,
- * regardless of vertical — what `toRestaurantContent`/`toDoctorContent`
- * both produce before adding their own vertical-tagged block. Field
+ * regardless of vertical — what `toDoctorContent`
+ * produces before adding its vertical-tagged block. Field
  * names/shapes mirror the site repo's `src/lib/schema.ts` (`Identity`,
  * `Contact`, `Presence`) as checked 2026-09-07 — re-check that file if
  * this drifts.
@@ -195,57 +175,6 @@ function mapCore(business: CanonicalBusiness): MappedContentCore {
   };
 }
 
-export interface RestaurantContentMapping extends MappedContentCore {
-  catalog: {
-    categories: RestaurantCatalogCategory[];
-    items: Array<{
-      slug: string;
-      categorySlug: string;
-      name: Localized;
-      description: Localized;
-      price: number;
-      priceLabel: string | null;
-      photo: string | null;
-      popular: boolean;
-      active: boolean;
-      efoodId: string | number | null;
-      needsTranslation: boolean;
-    }>;
-  };
-}
-
-/**
- * Map a restaurant `CanonicalBusiness` into the `identity`/`contact`/
- * `presence`/`catalog` blocks of a `content.json` (plan 14, the site
- * repo's `RestaurantCatalog`) — throws if `business.vertical` isn't
- * `"restaurant"`, mirroring the site repo's own `narrowToRestaurant`
- * discipline (`src/lib/schema.ts`).
- */
-export function toRestaurantContent(business: CanonicalBusiness): RestaurantContentMapping {
-  if (business.vertical !== "restaurant") {
-    throw new Error(`toRestaurantContent called on a "${business.vertical}" business`);
-  }
-  return {
-    ...mapCore(business),
-    catalog: {
-      categories: business.catalog.categories,
-      items: business.catalog.items.map((item) => ({
-        slug: item.slug,
-        categorySlug: item.categorySlug,
-        name: item.name,
-        description: item.description,
-        price: item.price,
-        priceLabel: item.priceLabel,
-        photo: item.photo,
-        popular: item.popular,
-        active: true,
-        efoodId: null,
-        needsTranslation: item.name.en === "",
-      })),
-    },
-  };
-}
-
 export interface DoctorContentMapping extends MappedContentCore {
   practice: {
     doctorName: Localized;
@@ -262,13 +191,11 @@ export interface DoctorContentMapping extends MappedContentCore {
 /**
  * Map a doctor `CanonicalBusiness` into the `identity`/`contact`/
  * `presence`/`practice` blocks of a `content.json` (plan 17, the site
- * repo's `DoctorPractice`) — throws if `business.vertical` isn't
- * `"doctor"`.
+ * repo's `DoctorPractice`).
  */
 export function toDoctorContent(business: CanonicalBusiness): DoctorContentMapping {
-  if (business.vertical !== "doctor") {
-    throw new Error(`toDoctorContent called on a "${business.vertical}" business`);
-  }
+  // `doctor` is the only vertical today, so `business` is always a doctor. When a second vertical is
+  // added, narrow here again (throw on a mismatch) before reading `business.catalog`.
   return {
     ...mapCore(business),
     practice: {

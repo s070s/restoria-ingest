@@ -4,12 +4,12 @@ import { extractFacebookLikeCount } from "./facebook.js";
 import { withFixturePage } from "./_test-helpers.js";
 
 const FIXTURE_HTML = `
-  <meta property="og:description" content="efood, Iráklion. 242,790 likes · 2,306 talking about this · 877 were here. ...">
+  <meta property="og:description" content="Dr Example, Athens. 1,290 likes · 31 talking about this · 5 were here. ...">
 `;
 
 test("extractFacebookLikeCount reads the like count from og:description", async () => {
   const count = await withFixturePage(FIXTURE_HTML, extractFacebookLikeCount);
-  assert.equal(count, 242_790);
+  assert.equal(count, 1_290);
 });
 
 test("extractFacebookLikeCount returns null when there is no og:description", async () => {

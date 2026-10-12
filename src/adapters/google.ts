@@ -87,8 +87,8 @@ export interface CreateGoogleAdapterOptions {
 
 /** The Greek search term used for `discover()`'s local-pack query. */
 function discoveryQuery(vertical: Vertical, area: string): string {
-  const kind = vertical === "doctor" ? "γιατρός" : "εστιατόριο";
-  return `${kind} ${area}`;
+  const kindByVertical: Record<Vertical, string> = { doctor: "γιατρός" };
+  return `${kindByVertical[vertical]} ${area}`;
 }
 
 export function createGoogleAdapter(options: CreateGoogleAdapterOptions): SourceAdapter {

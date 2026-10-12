@@ -2,8 +2,8 @@
  * Facebook adapter (plan 02 §3): like-count capture for the verdict
  * heuristic + `presence`, from a **public page's `og:description`** — no
  * login needed. Verified live this session (2026-09-07) against
- * `facebook.com/efood.gr`: the tag reads exactly "efood, Iráklion. 242,790
- * likes · 2,306 talking about this · 877 were here. ...", which
+ * a public business page: the tag has the form "Dr Example, Athens. 1,290
+ * likes · 31 talking about this · 5 were here. ...", which
  * `extractFollowerCount` (in `_shared.ts`) parses directly on the "likes"
  * keyword.
  *

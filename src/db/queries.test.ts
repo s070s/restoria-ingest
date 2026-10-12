@@ -41,10 +41,10 @@ function withTempDb<T>(run: (db: ReturnType<typeof openDatabase>) => T): T {
 test("schema round-trip: insert a business + source + catalog item, read them back", () => {
   withTempDb((db) => {
     const businessId = upsertBusiness(db, {
-      vertical: "restaurant",
+      vertical: "doctor",
       placeId: "place-123",
-      name: "Ο Υμηττός",
-      nameNorm: "o ymittos",
+      name: "Ιατρείο Παπαδόπουλος",
+      nameNorm: "iatreio papadopoulos",
       area: "Ηλιούπολη",
       city: "Αθήνα",
     });
@@ -58,16 +58,16 @@ test("schema round-trip: insert a business + source + catalog item, read them ba
 
     upsertCatalogItem(db, {
       businessId,
-      vertical: "restaurant",
-      slug: "gyros",
-      name: "Γύρος",
-      price: 4.5,
-      source: "efood",
+      vertical: "doctor",
+      slug: "visit",
+      name: "Επίσκεψη",
+      price: 60,
+      source: "doctoranytime",
     });
 
     const found = findBusinessByPlaceId(db, "place-123");
     assert.ok(found);
-    assert.equal(found?.name, "Ο Υμηττός");
+    assert.equal(found?.name, "Ιατρείο Παπαδόπουλος");
     assert.equal(found?.area, "Ηλιούπολη");
 
     const sources = listBusinessSources(db, businessId);
@@ -77,15 +77,15 @@ test("schema round-trip: insert a business + source + catalog item, read them ba
 
     const items = listCatalogItems(db, businessId);
     assert.equal(items.length, 1);
-    assert.equal(items[0].slug, "gyros");
-    assert.equal(items[0].price, 4.5);
+    assert.equal(items[0].slug, "visit");
+    assert.equal(items[0].price, 60);
   });
 });
 
 test("upsertBusiness is idempotent on place_id — a re-scrape updates in place", () => {
   withTempDb((db) => {
     const id1 = upsertBusiness(db, {
-      vertical: "restaurant",
+      vertical: "doctor",
       placeId: "place-abc",
       name: "A",
       nameNorm: "a",
@@ -93,7 +93,7 @@ test("upsertBusiness is idempotent on place_id — a re-scrape updates in place"
       city: "Y",
     });
     const id2 = upsertBusiness(db, {
-      vertical: "restaurant",
+      vertical: "doctor",
       placeId: "place-abc",
       name: "A updated",
       nameNorm: "a",
@@ -135,10 +135,10 @@ test("upsertBusiness with a null address is idempotent — a re-scrape updates i
   withTempDb((db) => {
     // Instagram, Facebook and TikTok pages never give a street address.
     const noAddressBusiness = {
-      vertical: "restaurant",
+      vertical: "doctor",
       placeId: null,
-      name: "Cafe Central",
-      nameNorm: "cafe central",
+      name: "Dr. Central",
+      nameNorm: "dr central",
       area: "Athens",
       city: "Athens",
     };

@@ -75,16 +75,16 @@ test("CircuitBreaker is per-source — tripping one source leaves another closed
   const breaker = new CircuitBreaker({ cooldownMs: 60_000 });
   const now = new Date("2026-01-01T00:00:00Z");
   breaker.trip("google", "http429", now);
-  assert.equal(breaker.isOpen("efood", now), false);
+  assert.equal(breaker.isOpen("doctoranytime", now), false);
 });
 
 test("CircuitBreaker.reset immediately closes the breaker", () => {
   const breaker = new CircuitBreaker({ cooldownMs: 60_000 });
   const now = new Date("2026-01-01T00:00:00Z");
-  breaker.trip("efood", "captcha", now);
-  assert.equal(breaker.isOpen("efood", now), true);
-  breaker.reset("efood");
-  assert.equal(breaker.isOpen("efood", now), false);
+  breaker.trip("doctoranytime", "captcha", now);
+  assert.equal(breaker.isOpen("doctoranytime", now), true);
+  breaker.reset("doctoranytime");
+  assert.equal(breaker.isOpen("doctoranytime", now), false);
 });
 
 test("CircuitBreaker calls onTrip with the source, reason, and resume time", () => {
@@ -122,11 +122,11 @@ test("SourceQueue does not serialize tasks across different keys", async () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
     order.push("google");
   });
-  const fast = queue.run("efood", async () => {
-    order.push("efood");
+  const fast = queue.run("doctoranytime", async () => {
+    order.push("doctoranytime");
   });
   await Promise.all([slow, fast]);
-  assert.deepEqual(order, ["efood", "google"]);
+  assert.deepEqual(order, ["doctoranytime", "google"]);
 });
 
 test("SourceQueue propagates a task's rejection without wedging later tasks on the same key", async () => {

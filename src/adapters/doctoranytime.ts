@@ -160,8 +160,7 @@ export function createDoctoranytimeAdapter(
     },
 
     /** doctoranytime is the doctor vertical's primary *data* source, not
-     * a website-verdict one — same reasoning as `efood.ts`/`wolt.ts` for
-     * restaurants. */
+     * a website-verdict one. */
     async detectWebsite(): Promise<WebsiteVerdictResult> {
       return {
         verdict: "MAYBE",

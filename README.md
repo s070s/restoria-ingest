@@ -1,13 +1,13 @@
 # restoria-ingest
 
 A **local-only** discovery/ingestion tool (plan 02 of the `Restoria` planning pack) that
-scrapes public listing sources (e-food, Wolt, Google, Instagram, Facebook, TikTok,
+scrapes public listing sources (Google, Instagram, Facebook, TikTok,
 DoctorAnytime, Χρυσός Οδηγός, Vrisko) to feed template/seed content for Restoria's site
 builder. Never deployed, never public, no cloud runtime, no CRM — see plan 02 §1/§7/§8 in
 the sibling `Restoria` repo's (git-excluded, local-only) `plans/` folder for the full spec.
 
-Restoria's editor now makes **doctor sites only** (its restaurant vertical was removed on 2026-10-07). The two
-restaurant sources (e-food, Wolt) and the `restaurant` vertical stay here, unused by the editor. Node 24 (as Restoria).
+Restoria's editor makes **doctor sites only**, so `doctor` is the only vertical here. The `vertical` field stays so
+clinic and pharmacy can be added later. Node 24 (as Restoria).
 
 ## Shape
 
@@ -45,12 +45,11 @@ npx playwright install chromium
 ## Run
 
 ```bash
-npm run worker -- enqueue --source google --area Ηλιούπολη --name "Ο Υμηττός" --url https://... --vertical doctor
+npm run worker -- enqueue --source google --area Ηλιούπολη --name "Dr Example" --url https://... --vertical doctor
 npm run worker -- drain     # drains scrape_jobs one at a time, human-paced, until empty
 ```
 
-`--vertical` is `restaurant` or `doctor`; **left out it means `restaurant`**, so give `--vertical doctor` for a doctor
-(the only kind Restoria builds now).
+`--vertical` is `doctor` (the only kind Restoria builds now); left out, it means `doctor`.
 
 Ctrl+C finishes the current job, closes the browser and the database, then exits; a second Ctrl+C closes the browser and quits at once.
 

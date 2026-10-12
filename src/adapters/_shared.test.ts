@@ -19,8 +19,8 @@ test("extractFollowerCount reads Instagram-style og:description", () => {
 });
 
 test("extractFollowerCount reads Facebook-style og:description", () => {
-  const description = "efood, Iráklion. 242,790 likes · 2,306 talking about this · 877 were here.";
-  assert.equal(extractFollowerCount(description, "likes"), 242_790);
+  const description = "Dr Example, Athens. 1,290 likes · 31 talking about this · 5 were here.";
+  assert.equal(extractFollowerCount(description, "likes"), 1_290);
 });
 
 test("extractFollowerCount returns null when the keyword isn't present", () => {

@@ -15,15 +15,13 @@ import type { WebsiteVerdict } from "./canonical.js";
 
 /**
  * Hosts that are never a business's *own* website, no matter which source
- * reports them as "the website": delivery aggregators, social profiles,
+ * reports them as "the website": social profiles,
  * link-in-bio tools, directory sites this tool itself scrapes, and
  * Google's own free site builder (`business.site`) and short-link domains.
  * Re-verify this list stays current per plan 02 §9 — aggregators
  * rename/relaunch.
  */
 const AGGREGATOR_HOSTS = [
-  "e-food.gr",
-  "wolt.com",
   "instagram.com",
   "facebook.com",
   "fb.com",
