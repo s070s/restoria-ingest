@@ -12,14 +12,14 @@
     "test:unit": "tsx --test --test-isolation=none src/core/canonical.test.ts src/core/dedupe.test.ts src/core/detect-website.test.ts src/core/images.test.ts src/db/queries.test.ts src/db/purge.test.ts src/worker.test.ts src/adapters/_shared.test.ts src/adapters/doctoranytime.test.ts"
   },
   "dependencies": {
-    "better-sqlite3": "^11",
-    "playwright": "^1",
+    "better-sqlite3": "^13.0.3",
+    "playwright": "^1.64.1",
     "sharp": "^0.35.5"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^7",
-    "@types/node": "^24",
-    "tsx": "^4",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^24.19.2",
+    "tsx": "^4.23.15",
     "typescript": "^7"
   }
 }
