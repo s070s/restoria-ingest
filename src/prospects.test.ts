@@ -187,3 +187,21 @@ test("intake: warns about a missing phone and address, says client, refuses over
     assert.equal(intakeCommand(db, [], dir).ok, false);
   });
 });
+
+test("intake: imports only a phone Restoria accepts; the rest goes to the notes", () => {
+  withTempDb((db, dir) => {
+    const labelled = addDoctor(db, "Labelled", { phone: "Τηλ.: 210 1234567, Κιν. 697 1234567" });
+    const unreadable = addDoctor(db, "Unreadable", { phone: "καλέστε μας" });
+
+    const first = intakeCommand(db, ["--id", String(labelled), "--out", path.join(dir, "a.json")], dir);
+    assert.equal(first.lines.some((line) => line.startsWith("WARNING")), false);
+    const payload = JSON.parse(readFileSync(path.join(dir, "a.json"), "utf8"));
+    assert.equal(payload.seed.contact.phone, "210 1234567");
+    assert.match(payload.notes, /Άλλα τηλέφωνα: 697 1234567/);
+    assert.match(payload.notes, /Τηλ\.: 210 1234567, Κιν\. 697 1234567/);
+
+    const second = intakeCommand(db, ["--id", String(unreadable), "--out", path.join(dir, "b.json")], dir);
+    assert.ok(second.lines.some((line) => line.startsWith("WARNING") && line.includes("καλέστε μας")));
+    assert.equal(JSON.parse(readFileSync(path.join(dir, "b.json"), "utf8")).seed.contact.phone, "");
+  });
+});

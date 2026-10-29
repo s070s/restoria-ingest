@@ -29,6 +29,7 @@ import {
 import { normalizeName } from "./core/dedupe.js";
 import type { CandidateRef, SourceAdapter } from "./core/SourceAdapter.js";
 import { DEFAULT_VERTICAL, isVertical, mapCore, type PresenceKey } from "./core/canonical.js";
+import { cleanScrapedPhone } from "./core/phone.js";
 import { closeDatabase, openDatabase } from "./db/index.js";
 import { runPurge, runPurgeBusiness } from "./db/purge.js";
 import {
@@ -490,15 +491,23 @@ export function buildIntakePayload(
     presence: presenceFromSources(db, business.id),
   });
 
+  // Restoria refuses the whole import over one phone it cannot read, so only a number it accepts goes in.
+  const { phone, others: otherPhones } = cleanScrapedPhone(business.phone);
+  core.contact.phone = phone;
+
   const missing: string[] = [];
-  if (!core.contact.phone) missing.push("seed.contact.phone (no phone stored)");
+  if (!phone && business.phone) missing.push(`seed.contact.phone (the stored «${business.phone}» is not a phone number Restoria accepts)`);
+  if (!phone && !business.phone) missing.push("seed.contact.phone (no phone stored)");
   if (!core.contact.address.full) missing.push("seed.contact.address.full (no address stored)");
 
   const sourceUrls = listBusinessSources(db, business.id).flatMap((source) => (source.url ? [source.url] : []));
+  const storedPhoneNote = business.phone && business.phone.trim() !== phone ? ` Τηλέφωνο όπως βρέθηκε: «${business.phone.trim()}».` : "";
   const notes =
     "Δοκιμαστικό (demo) site που φτιάχτηκε από δημόσιες καταχωρίσεις με το restoria-ingest. " +
     "Δεν το έστειλε ο ίδιος ο γιατρός." +
-    (sourceUrls.length ? ` Πηγές: ${sourceUrls.join(" , ")}` : "");
+    storedPhoneNote +
+    (otherPhones.length ? ` Άλλα τηλέφωνα: ${otherPhones.join(", ")}.` : "") +
+    (sourceUrls.length ? ` Πηγές: ${sourceUrls.join(", ")}` : "");
 
   const payload = {
     vertical: business.vertical,
