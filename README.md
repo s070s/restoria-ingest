@@ -1,5 +1,8 @@
 # restoria-ingest
 
+**Using the tool day to day:** [MANUAL.md](MANUAL.md) (find doctors with no website, make a demo site, monthly purge,
+erasure requests). This README is the technical reference.
+
 A **local-only** discovery/ingestion tool (plan 02 of the `Restoria` planning pack) that
 scrapes public listing sources (Google, Instagram, Facebook, TikTok,
 DoctorAnytime, Χρυσός Οδηγός, Vrisko) to feed template/seed content for Restoria's site
@@ -61,8 +64,13 @@ npm run worker -- intake --id 12      # writes data/intake/12-<name>.json for Re
 `prospects` lists only prospects (never clients). `--verdict` is `NONE` (no website, the default), `MAYBE`, or `ALL`
 (= NONE + MAYBE + rows never checked, whose verdict is empty). `--csv` is UTF-8 with a BOM so Excel shows Greek correctly.
 `intake` works for any stored business (it says whether it is a client or a prospect), marks the site `noindex`,
-and warns about each required fact the database lacks (for example the phone) that you must fill in the file before
-importing; street and zip are always left blank. Neither command overwrites an existing file. Both read only the local
+and warns about each required fact the database lacks that you must fill in the file before importing; street and zip
+are always left blank. Phone and e-mail go in only in a form Restoria's import accepts (`src/core/restoria-formats.ts`
+mirrors Restoria's `isPhoneNumber` and `EMAIL_PATTERN`): a label is dropped, the first of several numbers is used, and
+the stored text and the other numbers go to `notes`; nothing readable → empty value plus a WARNING. Nameless services
+are left out. `presence` carries every doctor key (null when unknown), so no doctor-example link survives. Restoria
+stores the import as a pipeline record; the site itself is still made with «Νέος πελάτης…». A value flag without its
+value (`--csv` at the end) is an error. Neither command overwrites an existing file. Both read only the local
 database (no network), so the legal check and the throwaway accounts are still needed before any real scraping.
 
 Ctrl+C finishes the current job, closes the browser and the database, then exits; a second Ctrl+C closes the browser and quits at once.
