@@ -383,8 +383,22 @@ function prospectCells(row: ProspectRow): string[] {
   ];
 }
 
+/** Scraped text that starts like a spreadsheet formula ("=", "@", "+A…") is run by Excel; a leading ' keeps it text. Phones ("+30 …") stay as they are. */
+const FORMULA_START = /^(?:[=@\t\r]|[+-][^\d\s])/;
+
 function csvCell(value: string): string {
-  return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+  const safe = FORMULA_START.test(value) ? `'${value}` : value;
+  return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+}
+
+/** The Google Maps link a Google source stored, or undefined when its raw data is missing or unreadable. */
+function storedGoogleMapsUrl(rawJson: string): string | undefined {
+  try {
+    const googleMapsUrl = (JSON.parse(rawJson) as { googleMapsUrl?: unknown }).googleMapsUrl;
+    return typeof googleMapsUrl === "string" && googleMapsUrl ? googleMapsUrl : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Writes `content` to a new file; refuses (returns an error line) if the file already exists. */
@@ -449,10 +463,8 @@ function presenceFromSources(db: ReturnType<typeof openDatabase>, businessId: nu
     if (URL_PRESENCE_SOURCES.includes(source.source as PresenceKey) && source.url) {
       presence[source.source as PresenceKey] = source.url;
     }
-    if (source.source === "google" && source.raw_json) {
-      const googleMapsUrl = (JSON.parse(source.raw_json) as { googleMapsUrl?: unknown }).googleMapsUrl;
-      if (typeof googleMapsUrl === "string" && googleMapsUrl) presence.googleMaps = googleMapsUrl;
-    }
+    const googleMapsUrl = source.source === "google" && source.raw_json ? storedGoogleMapsUrl(source.raw_json) : undefined;
+    if (googleMapsUrl) presence.googleMaps = googleMapsUrl;
   }
   return presence;
 }

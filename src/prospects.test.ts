@@ -116,6 +116,16 @@ test("prospects: --csv writes a BOM, the columns and Greek text, and refuses to 
   });
 });
 
+test("prospects: --csv keeps formula-like scraped text as text, phones unchanged", () => {
+  withTempDb((db, dir) => {
+    addDoctor(db, "=HYPERLINK(1)", { phone: "+30 210 1234567" });
+    const csvFile = path.join(dir, "list.csv");
+    assert.equal(prospectsCommand(db, ["--csv", csvFile]).ok, true);
+    const row = readFileSync(csvFile, "utf8").slice(1).split("\r\n")[1];
+    assert.match(row, /^\d+,'=HYPERLINK\(1\),Ηλιούπολη,Αθήνα,\+30 210 1234567,/);
+  });
+});
+
 test("intake: maps the row to the Restoria payload fields, noindex true", () => {
   withTempDb((db, dir) => {
     const id = addDoctor(db, "Dr Example");
