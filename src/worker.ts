@@ -10,8 +10,11 @@
  *   npm run purge [-- --dry-run]    (forget old data, see src/db/purge.ts)
  *   npm run purge -- --business-id 12 [--dry-run] [--include-client]    (erase one business now)
  *   npm run worker -- mark-client --id 12 | --name "Dr Name" [--undo]
+ *   npm run worker -- prospects [--area Ηλιούπολη] [--verdict NONE|MAYBE|ALL] [--csv list.csv]    (doctors to pitch)
+ *   npm run worker -- intake --id 12 [--out file.json]    (demo-site file for Restoria's «Εισαγωγή φόρμας»)
  */
 
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
@@ -25,7 +28,7 @@ import {
 } from "./core/browser.js";
 import { normalizeName } from "./core/dedupe.js";
 import type { CandidateRef, SourceAdapter } from "./core/SourceAdapter.js";
-import { DEFAULT_VERTICAL, isVertical } from "./core/canonical.js";
+import { DEFAULT_VERTICAL, isVertical, mapCore, type PresenceKey } from "./core/canonical.js";
 import { closeDatabase, openDatabase } from "./db/index.js";
 import { runPurge, runPurgeBusiness } from "./db/purge.js";
 import {
@@ -38,10 +41,16 @@ import {
   nextScrapeJob,
   postponeScrapeJob,
   getBusinessById,
+  listBusinessMedia,
+  listBusinessSources,
+  listCatalogItems,
+  listProspects,
   rescheduleScrapeJob,
   setBusinessIsClient,
   upsertBusiness,
   upsertBusinessSource,
+  type BusinessRow,
+  type ProspectRow,
   type ScrapeJobRow,
 } from "./db/queries.js";
 import { createDoctoranytimeAdapter } from "./adapters/doctoranytime.js";
@@ -78,6 +87,8 @@ const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const DEFAULT_DB_PATH = path.join(REPO_ROOT, "data", "restoria-ingest.sqlite");
 /** Downloaded images live in <mediaDir>/<businessId>/; `purge` deletes files only inside it. */
 const DEFAULT_MEDIA_DIR = path.join(REPO_ROOT, "data", "media");
+/** Demo-site files written by `intake` (gitignored with the rest of `data/`). */
+const DEFAULT_INTAKE_DIR = path.join(REPO_ROOT, "data", "intake");
 const DEFAULT_PROFILE_DIR = path.join(REPO_ROOT, ".profiles");
 const DEFAULT_IDLE_POLL_MS = 30_000;
 /** A job that fails this many times is marked "failed" and never retried
@@ -354,6 +365,175 @@ export function purgeCommand(
   return runPurgeBusiness(db, { businessId, dryRun, includeClient, mediaRoot });
 }
 
+const PROSPECT_COLUMNS = ["id", "name", "area", "city", "phone", "verdict", "sources", "last seen"] as const;
+const CSV_BOM = "﻿";
+/** Source names whose profile URL is itself a `presence` link on a doctor site (Restoria's doctor presence keys). */
+const URL_PRESENCE_SOURCES: readonly PresenceKey[] = ["doctoranytime", "xrysosOdigos", "vrisko"];
+
+function prospectCells(row: ProspectRow): string[] {
+  return [
+    String(row.id),
+    row.name,
+    row.area,
+    row.city,
+    row.phone ?? "",
+    row.website_verdict ?? "",
+    String(row.sources_count),
+    row.last_seen_at.slice(0, 10),
+  ];
+}
+
+function csvCell(value: string): string {
+  return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+}
+
+/** Writes `content` to a new file; refuses (returns an error line) if the file already exists. */
+function writeNewFile(file: string, content: string): string | undefined {
+  try {
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, content, { encoding: "utf8", flag: "wx" });
+    return undefined;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+      return `${file} already exists — pick another name or delete it yourself; nothing was written`;
+    }
+    return `could not write ${file}: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+/**
+ * The `prospects` command: doctors that are not clients, by website verdict (default NONE = no website;
+ * ALL = NONE + MAYBE + never-checked rows). Prints a table; --csv also writes a UTF-8 file with a BOM
+ * (so Excel reads Greek) and refuses to overwrite. Reads only the local database.
+ */
+export function prospectsCommand(
+  db: ReturnType<typeof openDatabase>,
+  args: string[],
+): { lines: string[]; ok: boolean } {
+  const verdictFlag = (parseFlag(args, "--verdict") ?? "NONE").toUpperCase();
+  if (!["NONE", "MAYBE", "ALL"].includes(verdictFlag)) {
+    return { lines: ["usage: npm run worker -- prospects [--area <area>] [--verdict NONE|MAYBE|ALL] [--csv <file>]"], ok: false };
+  }
+
+  const rows = listProspects(db, {
+    vertical: DEFAULT_VERTICAL,
+    area: parseFlag(args, "--area"),
+    verdicts: verdictFlag === "ALL" ? ["NONE", "MAYBE"] : [verdictFlag],
+    includeUnchecked: verdictFlag === "ALL",
+  });
+  const cells = rows.map(prospectCells);
+  const widths = PROSPECT_COLUMNS.map((title, index) => Math.max(title.length, ...cells.map((row) => row[index].length)));
+  const formatRow = (row: readonly string[]) => row.map((cell, index) => cell.padEnd(widths[index])).join("  ").trimEnd();
+  const lines = [formatRow(PROSPECT_COLUMNS), ...cells.map(formatRow), `${rows.length} prospect(s)`];
+
+  const csvFile = parseFlag(args, "--csv");
+  if (csvFile) {
+    const csv = [PROSPECT_COLUMNS, ...cells].map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
+    const problem = writeNewFile(csvFile, CSV_BOM + csv);
+    if (problem) return { lines: [problem], ok: false };
+    lines.push(`wrote ${csvFile}`);
+  }
+  return { lines, ok: true };
+}
+
+/** A file-name-safe version of a business name (letters and digits of any alphabet, e.g. Greek). */
+function slugForFile(name: string): string {
+  const slug = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+  return slug || "business";
+}
+
+/** The `presence` links the stored sources can supply (only keys a doctor site accepts). */
+function presenceFromSources(db: ReturnType<typeof openDatabase>, businessId: number): Partial<Record<PresenceKey, string>> {
+  const presence: Partial<Record<PresenceKey, string>> = {};
+  for (const source of listBusinessSources(db, businessId)) {
+    if (URL_PRESENCE_SOURCES.includes(source.source as PresenceKey) && source.url) {
+      presence[source.source as PresenceKey] = source.url;
+    }
+    if (source.source === "google" && source.raw_json) {
+      const googleMapsUrl = (JSON.parse(source.raw_json) as { googleMapsUrl?: unknown }).googleMapsUrl;
+      if (typeof googleMapsUrl === "string" && googleMapsUrl) presence.googleMaps = googleMapsUrl;
+    }
+  }
+  return presence;
+}
+
+/** The IntakePayload (Restoria `intake/payload.ts`) for one stored business, plus what the Owner must still fill. */
+export function buildIntakePayload(
+  db: ReturnType<typeof openDatabase>,
+  business: BusinessRow,
+  now: string = new Date().toISOString(),
+): { payload: Record<string, unknown>; missing: string[] } {
+  const provenance = { source: "local database", scrapedAt: business.updated_at };
+  const stamp = <T>(value: T) => ({ value, provenance });
+  const core = mapCore({
+    name: business.name,
+    area: business.area,
+    city: business.city,
+    phone: business.phone ? stamp(business.phone) : null,
+    email: business.email ? stamp(business.email) : null,
+    address: business.address ? stamp(business.address) : null,
+    coords: business.lat !== null && business.lng !== null ? stamp({ lat: business.lat, lng: business.lng }) : null,
+    websiteVerdict: null, // a demo has no domain of its own
+    websiteUrl: null,
+    presence: presenceFromSources(db, business.id),
+  });
+
+  const missing: string[] = [];
+  if (!core.contact.phone) missing.push("seed.contact.phone (no phone stored)");
+  if (!core.contact.address.full) missing.push("seed.contact.address.full (no address stored)");
+
+  const sourceUrls = listBusinessSources(db, business.id).flatMap((source) => (source.url ? [source.url] : []));
+  const notes =
+    "Δοκιμαστικό (demo) site που φτιάχτηκε από δημόσιες καταχωρίσεις με το restoria-ingest. " +
+    "Δεν το έστειλε ο ίδιος ο γιατρός." +
+    (sourceUrls.length ? ` Πηγές: ${sourceUrls.join(" , ")}` : "");
+
+  const payload = {
+    vertical: business.vertical,
+    seed: { ...core, noindex: true },
+    items: listCatalogItems(db, business.id).map((item) => {
+      const price = item.price_label ?? (item.price !== null ? String(item.price) : undefined);
+      return {
+        name: item.name,
+        ...(price ? { price } : {}),
+        ...(item.description ? { description: item.description } : {}),
+      };
+    }),
+    photos: listBusinessMedia(db, business.id).map((media) => ({ filename: path.basename(media.file_path) })),
+    submittedAt: now,
+    notes,
+  };
+  return { payload, missing };
+}
+
+/**
+ * The `intake` command: writes the JSON file Restoria's «Πελάτες» → «Εισαγωγή φόρμας» accepts, from one
+ * stored business (client or prospect — it says which). Refuses to overwrite. Reads only the local database.
+ */
+export function intakeCommand(
+  db: ReturnType<typeof openDatabase>,
+  args: string[],
+  defaultOutDir: string,
+): { lines: string[]; ok: boolean } {
+  const businessId = Number(parseFlag(args, "--id"));
+  if (!Number.isInteger(businessId) || businessId < 1) {
+    return { lines: ["usage: npm run worker -- intake --id <businessId> [--out <file>]"], ok: false };
+  }
+  const business = getBusinessById(db, businessId);
+  if (!business) return { lines: [`no business with id ${businessId}`], ok: false };
+
+  const { payload, missing } = buildIntakePayload(db, business);
+  const outFile = parseFlag(args, "--out") ?? path.join(defaultOutDir, `${business.id}-${slugForFile(business.name)}.json`);
+  const problem = writeNewFile(outFile, JSON.stringify(payload, null, 2) + "\n");
+  if (problem) return { lines: [problem], ok: false };
+
+  const kind = business.is_client ? "a client" : "a prospect";
+  const lines = [`#${business.id} ${business.name} (${business.area}) is ${kind}`, `wrote ${outFile}`];
+  for (const field of missing) lines.push(`WARNING: fill ${field} before importing`);
+  lines.push("street and zip are left blank (the scraped address is in address.full); fix by hand if wanted");
+  return { lines, ok: true };
+}
+
 function parseFlag(args: string[], flag: string): string | undefined {
   const index = args.indexOf(flag);
   return index === -1 ? undefined : args[index + 1];
@@ -417,7 +597,27 @@ async function main(): Promise<void> {
     return;
   }
 
-  console.error("usage: npm run worker -- <enqueue|drain|purge|mark-client> ...");
+  if (command === "prospects") {
+    const outcome = prospectsCommand(db, args);
+    for (const line of outcome.lines) {
+      console.log(line);
+    }
+    process.exitCode = outcome.ok ? 0 : 1;
+    closeDatabase(db);
+    return;
+  }
+
+  if (command === "intake") {
+    const outcome = intakeCommand(db, args, DEFAULT_INTAKE_DIR);
+    for (const line of outcome.lines) {
+      console.log(line);
+    }
+    process.exitCode = outcome.ok ? 0 : 1;
+    closeDatabase(db);
+    return;
+  }
+
+  console.error("usage: npm run worker -- <enqueue|drain|purge|mark-client|prospects|intake> ...");
   process.exitCode = 1;
   closeDatabase(db);
 }

@@ -9,7 +9,7 @@
     "purge": "tsx src/worker.ts purge",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test --test-isolation=none \"src/**/*.test.ts\"",
-    "test:unit": "tsx --test --test-isolation=none src/core/canonical.test.ts src/core/dedupe.test.ts src/core/detect-website.test.ts src/core/images.test.ts src/db/queries.test.ts src/db/purge.test.ts src/worker.test.ts src/adapters/_shared.test.ts src/adapters/doctoranytime.test.ts"
+    "test:unit": "tsx --test --test-isolation=none src/core/canonical.test.ts src/core/dedupe.test.ts src/core/detect-website.test.ts src/core/images.test.ts src/db/queries.test.ts src/db/purge.test.ts src/worker.test.ts src/prospects.test.ts src/adapters/_shared.test.ts src/adapters/doctoranytime.test.ts"
   },
   "dependencies": {
     "better-sqlite3": "^13.0.3",
