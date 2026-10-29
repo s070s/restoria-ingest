@@ -29,7 +29,7 @@ import {
 import { normalizeName } from "./core/dedupe.js";
 import type { CandidateRef, SourceAdapter } from "./core/SourceAdapter.js";
 import { DEFAULT_VERTICAL, isVertical, mapCore, type PresenceKey } from "./core/canonical.js";
-import { cleanScrapedPhone } from "./core/phone.js";
+import { cleanScrapedPhone, isRestoriaEmail, isRestoriaPhone } from "./core/restoria-formats.js";
 import { closeDatabase, openDatabase } from "./db/index.js";
 import { runPurge, runPurgeBusiness } from "./db/purge.js";
 import {
@@ -370,6 +370,11 @@ const PROSPECT_COLUMNS = ["id", "name", "area", "city", "phone", "verdict", "sou
 const CSV_BOM = "﻿";
 /** Source names whose profile URL is itself a `presence` link on a doctor site (Restoria's doctor presence keys). */
 const URL_PRESENCE_SOURCES: readonly PresenceKey[] = ["doctoranytime", "xrysosOdigos", "vrisko"];
+/** Every key of Restoria's doctor `Presence` (`src/lib/schema.ts`); each one is sent, null when unknown, so no example
+ *  placeholder link survives a merge onto the doctor example. */
+const DOCTOR_PRESENCE_KEYS = ["google", "googleMaps", "doctoranytime", "xrysosOdigos", "vrisko"] as const;
+/** Flags that must be followed by a value; a bare one is a typo, not "all areas" or "no file". */
+const VALUE_FLAGS = ["--area", "--verdict", "--csv", "--id", "--out"] as const;
 
 function prospectCells(row: ProspectRow): string[] {
   return [
@@ -384,11 +389,12 @@ function prospectCells(row: ProspectRow): string[] {
   ];
 }
 
-/** Scraped text that starts like a spreadsheet formula ("=", "@", "+A…") is run by Excel; a leading ' keeps it text. Phones ("+30 …") stay as they are. */
-const FORMULA_START = /^(?:[=@\t\r]|[+-][^\d\s])/;
+/** Scraped text that starts like a spreadsheet formula ("=", "+", "-", "@") is run by Excel; a leading ' keeps it text.
+ *  Only a value that is a whole phone number ("+30 210 …") stays as it is. */
+const FORMULA_START = /^[=+\-@\t\r]/;
 
 function csvCell(value: string): string {
-  const safe = FORMULA_START.test(value) ? `'${value}` : value;
+  const safe = FORMULA_START.test(value) && !isRestoriaPhone(value) ? `'${value}` : value;
   return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 
@@ -425,6 +431,8 @@ export function prospectsCommand(
   db: ReturnType<typeof openDatabase>,
   args: string[],
 ): { lines: string[]; ok: boolean } {
+  const bareFlag = flagWithoutValue(args);
+  if (bareFlag) return { lines: [`${bareFlag} needs a value`], ok: false };
   const verdictFlag = (parseFlag(args, "--verdict") ?? "NONE").toUpperCase();
   if (!["NONE", "MAYBE", "ALL"].includes(verdictFlag)) {
     return { lines: ["usage: npm run worker -- prospects [--area <area>] [--verdict NONE|MAYBE|ALL] [--csv <file>]"], ok: false };
@@ -457,12 +465,18 @@ function slugForFile(name: string): string {
   return slug || "business";
 }
 
-/** The `presence` links the stored sources can supply (only keys a doctor site accepts). */
-function presenceFromSources(db: ReturnType<typeof openDatabase>, businessId: number): Partial<Record<PresenceKey, string>> {
-  const presence: Partial<Record<PresenceKey, string>> = {};
+/** The doctor `presence` links: every key a doctor site has, the URL when a stored source supplies it, else null. */
+function presenceFromSources(
+  db: ReturnType<typeof openDatabase>,
+  businessId: number,
+): Record<(typeof DOCTOR_PRESENCE_KEYS)[number], string | null> {
+  const presence = Object.fromEntries(DOCTOR_PRESENCE_KEYS.map((key) => [key, null])) as Record<
+    (typeof DOCTOR_PRESENCE_KEYS)[number],
+    string | null
+  >;
   for (const source of listBusinessSources(db, businessId)) {
     if (URL_PRESENCE_SOURCES.includes(source.source as PresenceKey) && source.url) {
-      presence[source.source as PresenceKey] = source.url;
+      presence[source.source as "doctoranytime" | "xrysosOdigos" | "vrisko"] = source.url;
     }
     const googleMapsUrl = source.source === "google" && source.raw_json ? storedGoogleMapsUrl(source.raw_json) : undefined;
     if (googleMapsUrl) presence.googleMaps = googleMapsUrl;
@@ -488,34 +502,44 @@ export function buildIntakePayload(
     coords: business.lat !== null && business.lng !== null ? stamp({ lat: business.lat, lng: business.lng }) : null,
     websiteVerdict: null, // a demo has no domain of its own
     websiteUrl: null,
-    presence: presenceFromSources(db, business.id),
+    presence: {}, // replaced below by the full doctor key set
   });
 
-  // Restoria refuses the whole import over one phone it cannot read, so only a number it accepts goes in.
+  // Restoria refuses the whole import over one phone or e-mail it cannot read, so only values it accepts go in.
   const { phone, others: otherPhones } = cleanScrapedPhone(business.phone);
   core.contact.phone = phone;
+  const storedEmail = business.email?.trim() ?? "";
+  core.contact.email = storedEmail && isRestoriaEmail(storedEmail) ? storedEmail : null;
 
   const missing: string[] = [];
   if (!phone && business.phone) missing.push(`seed.contact.phone (the stored «${business.phone}» is not a phone number Restoria accepts)`);
   if (!phone && !business.phone) missing.push("seed.contact.phone (no phone stored)");
   if (!core.contact.address.full) missing.push("seed.contact.address.full (no address stored)");
+  if (storedEmail && !core.contact.email) missing.push(`seed.contact.email (the stored «${storedEmail}» is not an e-mail Restoria accepts; left empty)`);
+
+  // Restoria refuses a service without a name; such rows are left out.
+  const catalog = listCatalogItems(db, business.id);
+  const namedItems = catalog.filter((item) => item.name.trim() !== "");
+  if (namedItems.length < catalog.length) missing.push(`items (${catalog.length - namedItems.length} service(s) without a name left out)`);
 
   const sourceUrls = listBusinessSources(db, business.id).flatMap((source) => (source.url ? [source.url] : []));
   const storedPhoneNote = business.phone && business.phone.trim() !== phone ? ` Τηλέφωνο όπως βρέθηκε: «${business.phone.trim()}».` : "";
+  const storedEmailNote = storedEmail && !core.contact.email ? ` Email όπως βρέθηκε: «${storedEmail}».` : "";
   const notes =
     "Δοκιμαστικό (demo) site που φτιάχτηκε από δημόσιες καταχωρίσεις με το restoria-ingest. " +
     "Δεν το έστειλε ο ίδιος ο γιατρός." +
     storedPhoneNote +
     (otherPhones.length ? ` Άλλα τηλέφωνα: ${otherPhones.join(", ")}.` : "") +
+    storedEmailNote +
     (sourceUrls.length ? ` Πηγές: ${sourceUrls.join(", ")}` : "");
 
   const payload = {
     vertical: business.vertical,
-    seed: { ...core, noindex: true },
-    items: listCatalogItems(db, business.id).map((item) => {
+    seed: { ...core, presence: presenceFromSources(db, business.id), noindex: true },
+    items: namedItems.map((item) => {
       const price = item.price_label ?? (item.price !== null ? String(item.price) : undefined);
       return {
-        name: item.name,
+        name: item.name.trim(),
         ...(price ? { price } : {}),
         ...(item.description ? { description: item.description } : {}),
       };
@@ -536,6 +560,8 @@ export function intakeCommand(
   args: string[],
   defaultOutDir: string,
 ): { lines: string[]; ok: boolean } {
+  const bareFlag = flagWithoutValue(args);
+  if (bareFlag) return { lines: [`${bareFlag} needs a value`], ok: false };
   const businessId = Number(parseFlag(args, "--id"));
   if (!Number.isInteger(businessId) || businessId < 1) {
     return { lines: ["usage: npm run worker -- intake --id <businessId> [--out <file>]"], ok: false };
@@ -558,6 +584,16 @@ export function intakeCommand(
 function parseFlag(args: string[], flag: string): string | undefined {
   const index = args.indexOf(flag);
   return index === -1 ? undefined : args[index + 1];
+}
+
+/** The first value flag given without a value (`--csv` at the end, or `--area --csv x`), else undefined. */
+function flagWithoutValue(args: string[]): string | undefined {
+  return VALUE_FLAGS.find((flag) => {
+    const index = args.indexOf(flag);
+    if (index === -1) return false;
+    const value = args[index + 1];
+    return value === undefined || value.startsWith("--") || value.trim() === "";
+  });
 }
 
 async function main(): Promise<void> {

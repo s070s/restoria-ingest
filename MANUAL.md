@@ -5,12 +5,13 @@ retention constants, tests); this page is the everyday "how do I…".
 
 ## What it is for
 
-It finds **doctors who have no website** and turns a doctor's public listing into a **demo site** you can show them.
+It finds **doctors who have no website** and collects a doctor's public facts for a **demo site** you can show them.
 
 1. It reads a doctor's public profile (Google, DoctorAnytime, Χρυσός Οδηγός, Vrisko; Instagram, Facebook and TikTok
    only add follower counts and links) and keeps what it found in a database on this PC.
 2. `prospects` lists the doctors in an area with no website: your list of people to pitch.
-3. `intake` writes a file for one of them; Restoria's «Πελάτες» → «Εισαγωγή φόρμας» turns it into a demo site.
+3. `intake` writes a file for one of them. Restoria's «Πελάτες» → «Εισαγωγή φόρμας» checks it and keeps it as a
+   record; you build the demo site from that record.
 
 It runs only on this PC: never deployed, nothing public, no cloud. It is optional: a real client's content comes
 from the intake form, not from here.
@@ -74,18 +75,31 @@ marked as clients never appear.
 npm run worker -- intake --id 12
 ```
 
-It writes `data/intake/12-<name>.json` and prints any warnings. Then, in Restoria: «Πελάτες» → «Εισαγωγή φόρμας» →
-upload the file. The demo starts hidden from search engines, with the doctor's name, phone, address, map position,
-directory links and services as listed.
+It writes `data/intake/12-<name>.json` and prints any warnings. Then, in Restoria:
 
-- **Phone.** Only a number the editor accepts goes into the file. A label (for example «Τηλ.:») is removed, and from
-  several numbers the first is used. The others, and the phone exactly as found, are kept in the file's notes. When no
-  number could be read, the tool prints a WARNING. Then type the phone into the file (`seed.contact.phone`, for example
-  `"210 1234567"`) before importing, or add it in the editor afterwards.
-- **Address.** The whole address goes in as found. Street and postcode stay empty; split them in the editor if you
-  want.
-- **Blank fields.** The English name, opening hours and the doctor's own social pages are not in the file; add them
-  in the editor.
+1. «Πελάτες» → «Εισαγωγή φόρμας» → upload the file (or paste its text). Give the «Όνομα φακέλου» the demo site will
+   have (for example `dr-example`) and press «Εισαγωγή στοιχείων».
+2. The record appears on that page. It shows «Έτοιμο για κατασκευή» when every fact passed the check, or «Εκκρεμούν
+   στοιχεία» with what is wrong.
+3. Make the demo site by hand: dashboard → «Νέος ιστότοπος…» → «Νέος πελάτης…». Copy in the doctor's name, phone,
+   address, directory links and services from the file. The import does not create the site for you.
+4. Before you show it, check what the new site took from the doctor example: opening hours, mobile number and social
+   links are the example's until you change or remove them. Keep the demo hidden from search engines; the file asks
+   for that (`noindex`).
+
+What goes into the file:
+
+- **Phone.** Only a number the editor accepts. A label (for example «Τηλ.:») is removed, and from several numbers
+  the first is used. The others, and the phone exactly as found, are kept in the file's notes. When no number could be
+  read, the tool prints a WARNING. Type the phone into the file (`seed.contact.phone`, for example `"210 1234567"`)
+  before importing, or into the site afterwards.
+- **E-mail.** Only a single valid address goes in. Anything else (for example two addresses in one field) is left out
+  with a WARNING, and the text as found is kept in the notes.
+- **Services.** A service without a name is left out with a WARNING; the editor refuses a nameless one.
+- **Links.** Only links from the directories it read (DoctorAnytime, Χρυσός Οδηγός, Vrisko, Google Maps); the rest are
+  empty.
+- **Address.** The whole address goes in as found. Street and postcode stay empty; split them on the site if you want.
+- **Not in the file at all:** the English name, opening hours and the doctor's own social pages.
 - **Existing files.** The tool never overwrites a file. Delete the old one, or choose another name with
   `--out other.json`.
 

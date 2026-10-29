@@ -65,9 +65,12 @@ npm run worker -- intake --id 12      # writes data/intake/12-<name>.json for Re
 (= NONE + MAYBE + rows never checked, whose verdict is empty). `--csv` is UTF-8 with a BOM so Excel shows Greek correctly.
 `intake` works for any stored business (it says whether it is a client or a prospect), marks the site `noindex`,
 and warns about each required fact the database lacks that you must fill in the file before importing; street and zip
-are always left blank. The phone goes in only in a form Restoria's import accepts (`src/core/phone.ts` mirrors
-Restoria's `isPhoneNumber`): a label is dropped, the first of several numbers is used, and the stored text and the
-other numbers go to `notes`; nothing readable → empty phone plus a WARNING. Neither command overwrites an existing file. Both read only the local
+are always left blank. Phone and e-mail go in only in a form Restoria's import accepts (`src/core/restoria-formats.ts`
+mirrors Restoria's `isPhoneNumber` and `EMAIL_PATTERN`): a label is dropped, the first of several numbers is used, and
+the stored text and the other numbers go to `notes`; nothing readable → empty value plus a WARNING. Nameless services
+are left out. `presence` carries every doctor key (null when unknown), so no doctor-example link survives. Restoria
+stores the import as a pipeline record; the site itself is still made with «Νέος πελάτης…». A value flag without its
+value (`--csv` at the end) is an error. Neither command overwrites an existing file. Both read only the local
 database (no network), so the legal check and the throwaway accounts are still needed before any real scraping.
 
 Ctrl+C finishes the current job, closes the browser and the database, then exits; a second Ctrl+C closes the browser and quits at once.

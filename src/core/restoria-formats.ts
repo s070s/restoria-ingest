@@ -1,15 +1,16 @@
 /**
- * Scraped phone text → one phone number Restoria's import accepts.
+ * Scraped contact text → values Restoria's import accepts.
  *
- * The rule mirrors Restoria's `isPhoneNumber` (`Restoria/src/lib/value-formats.ts`, checked 2026-10-29): digits, spaces,
- * "+" at the start and ( ) . / - only, with at least 5 digits. Re-check that file if Restoria changes it: a phone
- * Restoria rejects makes the whole «Εισαγωγή φόρμας» fail.
+ * The rules mirror Restoria's `isPhoneNumber` and `EMAIL_PATTERN` (`Restoria/src/lib/value-formats.ts`, checked
+ * 2026-10-29). Phone: digits, spaces, "+" at the start and ( ) . / - only, with at least 5 digits. Re-check that file
+ * if Restoria changes it: a value Restoria rejects keeps the imported record at «Εκκρεμούν στοιχεία».
  */
 
 const PHONE_PATTERN = /^\+?[\d\s().\/-]+$/;
 const MIN_PHONE_DIGITS = 5;
-/** Listings often hold several numbers in one field: «210 1234567, 697 1234567» or «… ή …». */
-const NUMBER_SEPARATOR = /[,;|\n]|\s(?:ή|και|or|and)\s/i;
+const EMAIL_PATTERN = /^(?!\.)(?!.*\.\.)([A-Za-z0-9_'+\-\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/;
+/** Listings often hold several numbers in one field: «210 1234567, 697 1234567», «… / …» or «… ή …». */
+const NUMBER_SEPARATOR = /[,;|\n]|\s\/\s|\s(?:ή|και|or|and)\s/i;
 /** A label before the number («Τηλ.:», «Κιν:», "Tel:"): everything before the first digit, "+" or "(". */
 const LEADING_LABEL = /^[^\d+(]+/;
 
@@ -18,6 +19,10 @@ export interface CleanedPhone {
   phone: string;
   /** Every other number in the text (shown to the Owner, never imported as the site's phone). */
   others: string[];
+}
+
+export function isRestoriaEmail(value: string): boolean {
+  return EMAIL_PATTERN.test(value);
 }
 
 export function isRestoriaPhone(value: string): boolean {

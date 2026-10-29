@@ -126,6 +126,27 @@ test("prospects: --csv keeps formula-like scraped text as text, phones unchanged
   });
 });
 
+test("prospects: --csv guards formulas that start with + or - and a digit", () => {
+  withTempDb((db, dir) => {
+    addDoctor(db, "-2+3+cmd|' /C calc'!A0", { area: "A" });
+    addDoctor(db, '+1+HYPERLINK("http://x","y")', { area: "B" });
+    const csvFile = path.join(dir, "list.csv");
+    assert.equal(prospectsCommand(db, ["--csv", csvFile]).ok, true);
+    const rows = readFileSync(csvFile, "utf8").slice(1).split("\r\n");
+    assert.match(rows[1], /^\d+,'-2\+3\+cmd/);
+    assert.match(rows[2], /^\d+,"'\+1\+HYPERLINK/);
+  });
+});
+
+test("prospects and intake: a flag without its value is an error, not ignored", () => {
+  withTempDb((db, dir) => {
+    addDoctor(db, "Alpha");
+    assert.deepEqual(prospectsCommand(db, ["--csv"]), { lines: ["--csv needs a value"], ok: false });
+    assert.equal(prospectsCommand(db, ["--area", "--csv", "x.csv"]).ok, false);
+    assert.equal(intakeCommand(db, ["--id", "1", "--out"], dir).ok, false);
+  });
+});
+
 test("intake: maps the row to the Restoria payload fields, noindex true", () => {
   withTempDb((db, dir) => {
     const id = addDoctor(db, "Dr Example");
@@ -154,7 +175,14 @@ test("intake: maps the row to the Restoria payload fields, noindex true", () => 
     assert.equal(payload.seed.contact.email, null);
     assert.deepEqual(payload.seed.contact.address, { street: "", zip: "", area: "Ηλιούπολη", city: "Αθήνα", full: "Οδός 1" });
     assert.deepEqual(payload.seed.contact.coords, { lat: 37.9, lng: 23.7 });
-    assert.deepEqual(payload.seed.presence, { vrisko: "https://vrisko.example/1", googleMaps: "https://maps.example/p" });
+    // Every doctor key is sent (null when unknown), so no example placeholder link survives a merge.
+    assert.deepEqual(payload.seed.presence, {
+      google: null,
+      googleMaps: "https://maps.example/p",
+      doctoranytime: null,
+      xrysosOdigos: null,
+      vrisko: "https://vrisko.example/1",
+    });
     assert.equal(payload.seed.noindex, true);
     assert.deepEqual(payload.items, [
       { name: "Εξέταση", price: "40 €", description: "Περιγραφή" },
@@ -203,5 +231,22 @@ test("intake: imports only a phone Restoria accepts; the rest goes to the notes"
     const second = intakeCommand(db, ["--id", String(unreadable), "--out", path.join(dir, "b.json")], dir);
     assert.ok(second.lines.some((line) => line.startsWith("WARNING") && line.includes("καλέστε μας")));
     assert.equal(JSON.parse(readFileSync(path.join(dir, "b.json"), "utf8")).seed.contact.phone, "");
+  });
+});
+
+test("intake: an e-mail Restoria refuses and services without a name are left out, with a warning", () => {
+  withTempDb((db, dir) => {
+    const id = addDoctor(db, "Mail");
+    db.prepare("UPDATE businesses SET email = ? WHERE id = ?").run("info@x.gr, b@y.gr", id);
+    upsertCatalogItem(db, { businessId: id, vertical: "doctor", slug: "a", name: "Εξέταση", source: "vrisko" });
+    upsertCatalogItem(db, { businessId: id, vertical: "doctor", slug: "b", name: "  ", source: "vrisko" });
+
+    const outcome = intakeCommand(db, ["--id", String(id), "--out", path.join(dir, "m.json")], dir);
+    assert.ok(outcome.lines.some((line) => line.startsWith("WARNING") && line.includes("seed.contact.email")));
+    assert.ok(outcome.lines.some((line) => line.startsWith("WARNING") && line.includes("without a name")));
+    const payload = JSON.parse(readFileSync(path.join(dir, "m.json"), "utf8"));
+    assert.equal(payload.seed.contact.email, null);
+    assert.match(payload.notes, /info@x\.gr, b@y\.gr/);
+    assert.deepEqual(payload.items, [{ name: "Εξέταση" }]);
   });
 });
