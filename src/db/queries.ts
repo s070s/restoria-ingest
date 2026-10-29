@@ -219,6 +219,39 @@ export function listBusinesses(
     .all(...params) as BusinessRow[];
 }
 
+export interface ProspectFilter {
+  vertical: string;
+  area?: string;
+  /** Verdicts to include, e.g. ["NONE"] or ["NONE", "MAYBE"]. */
+  verdicts: string[];
+  /** Also include rows whose verdict is still NULL (never checked). */
+  includeUnchecked?: boolean;
+}
+
+export interface ProspectRow extends BusinessRow {
+  /** How many `business_sources` rows the business has. */
+  sources_count: number;
+}
+
+/** Prospects only (`is_client = 0`) matching the filter, with their source count; by area, then name. */
+export function listProspects(db: Database.Database, filter: ProspectFilter): ProspectRow[] {
+  const verdictMarks = filter.verdicts.map(() => "?").join(", ");
+  const verdictClause = filter.includeUnchecked
+    ? `(b.website_verdict IN (${verdictMarks}) OR b.website_verdict IS NULL)`
+    : `b.website_verdict IN (${verdictMarks})`;
+  const clauses = ["b.is_client = 0", "b.vertical = ?", verdictClause];
+  const params: unknown[] = [filter.vertical, ...filter.verdicts];
+  if (filter.area) {
+    clauses.push("b.area = ?");
+    params.push(filter.area);
+  }
+  return statement(
+    db,
+    `SELECT b.*, (SELECT COUNT(*) FROM business_sources s WHERE s.business_id = b.id) AS sources_count
+     FROM businesses b WHERE ${clauses.join(" AND ")} ORDER BY b.area, b.name`,
+  ).all(...params) as ProspectRow[];
+}
+
 // --- business_sources ---
 
 export interface BusinessSourceRow {

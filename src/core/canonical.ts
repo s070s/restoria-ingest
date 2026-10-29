@@ -145,7 +145,13 @@ export interface MappedContentCore {
   presence: Partial<Record<PresenceKey, string>>;
 }
 
-function mapCore(business: CanonicalBusiness): MappedContentCore {
+/** The fields `mapCore` reads — lets the offline `intake` command map a stored row without a full catalog. */
+export type CoreMappingInput = Pick<
+  CanonicalBusiness,
+  "name" | "area" | "city" | "phone" | "email" | "address" | "coords" | "websiteVerdict" | "websiteUrl" | "presence"
+>;
+
+export function mapCore(business: CoreMappingInput): MappedContentCore {
   return {
     identity: {
       name: { el: business.name, en: "" },

@@ -51,6 +51,20 @@ npm run worker -- drain     # drains scrape_jobs one at a time, human-paced, unt
 
 `--vertical` is `doctor` (the only kind Restoria builds now); left out, it means `doctor`.
 
+Two more commands help find doctors with no website and pre-fill a sample site for them:
+
+```bash
+npm run worker -- prospects --area Ηλιούπολη --verdict NONE --csv list.csv   # table (+ Excel-ready CSV) of doctors to pitch
+npm run worker -- intake --id 12      # writes data/intake/12-<name>.json for Restoria «Πελάτες» → «Εισαγωγή φόρμας»
+```
+
+`prospects` lists only prospects (never clients). `--verdict` is `NONE` (no website, the default), `MAYBE`, or `ALL`
+(= NONE + MAYBE + rows never checked, whose verdict is empty). `--csv` is UTF-8 with a BOM so Excel shows Greek correctly.
+`intake` works for any stored business (it says whether it is a client or a prospect), marks the site `noindex`,
+and warns about each required fact the database lacks (for example the phone) that you must fill in the file before
+importing; street and zip are always left blank. Neither command overwrites an existing file. Both read only the local
+database (no network), so the legal check and the throwaway accounts are still needed before any real scraping.
+
 Ctrl+C finishes the current job, closes the browser and the database, then exits; a second Ctrl+C closes the browser and quits at once.
 
 Enqueueing the same `--source`/`--url` (with the same name and area) twice while the first job is still
