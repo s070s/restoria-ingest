@@ -12,6 +12,8 @@
  *   npm run worker -- mark-client --id 12 | --name "Dr Name" [--undo]
  *   npm run worker -- prospects [--area Ηλιούπολη] [--verdict NONE|MAYBE|ALL] [--csv list.csv]    (doctors to pitch)
  *   npm run worker -- intake --id 12 [--out file.json]    (demo-site file for Restoria's «Εισαγωγή φόρμας»)
+ *
+ * Set RESTORIA_INGEST_DATA_DIR=<folder> to keep the database, media and intake files there instead of in `data/`.
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -85,11 +87,31 @@ export const DEFAULT_ADAPTER_FACTORIES: Record<string, AdapterFactory> = {
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 // Anchored to the repo root (not the current folder) so `data/` and `.profiles/`
 // always land inside this repo, where `.gitignore` covers them.
-const DEFAULT_DB_PATH = path.join(REPO_ROOT, "data", "restoria-ingest.sqlite");
-/** Downloaded images live in <mediaDir>/<businessId>/; `purge` deletes files only inside it. */
-const DEFAULT_MEDIA_DIR = path.join(REPO_ROOT, "data", "media");
-/** Demo-site files written by `intake` (gitignored with the rest of `data/`). */
-const DEFAULT_INTAKE_DIR = path.join(REPO_ROOT, "data", "intake");
+/** Optional: move the database, media and intake folders under another folder (practice, tests). */
+export const DATA_DIR_ENV = "RESTORIA_INGEST_DATA_DIR";
+
+export interface DataPaths {
+  dbPath: string;
+  /** Downloaded images live in <mediaDir>/<businessId>/; `purge` deletes files only inside it. */
+  mediaDir: string;
+  /** Demo-site files written by `intake` (gitignored with the rest of `data/`). */
+  intakeDir: string;
+}
+
+/** Where the data lives: `<repoRoot>/data` unless RESTORIA_INGEST_DATA_DIR names another folder. */
+export function resolveDataPaths(
+  env: Record<string, string | undefined> = process.env,
+  repoRoot: string = REPO_ROOT,
+): DataPaths {
+  const override = env[DATA_DIR_ENV]?.trim();
+  const dataDir = override ? path.resolve(override) : path.join(repoRoot, "data");
+  return {
+    dbPath: path.join(dataDir, "restoria-ingest.sqlite"),
+    mediaDir: path.join(dataDir, "media"),
+    intakeDir: path.join(dataDir, "intake"),
+  };
+}
+
 const DEFAULT_PROFILE_DIR = path.join(REPO_ROOT, ".profiles");
 const DEFAULT_IDLE_POLL_MS = 30_000;
 /** A job that fails this many times is marked "failed" and never retried
@@ -598,7 +620,8 @@ function flagWithoutValue(args: string[]): string | undefined {
 
 async function main(): Promise<void> {
   const [, , command, ...args] = process.argv;
-  const db = openDatabase(DEFAULT_DB_PATH);
+  const dataPaths = resolveDataPaths();
+  const db = openDatabase(dataPaths.dbPath);
 
   if (command === "enqueue") {
     const source = parseFlag(args, "--source");
@@ -635,7 +658,7 @@ async function main(): Promise<void> {
   }
 
   if (command === "purge") {
-    const outcome = purgeCommand(db, args, DEFAULT_MEDIA_DIR);
+    const outcome = purgeCommand(db, args, dataPaths.mediaDir);
     for (const line of outcome.lines) {
       console.log(line);
     }
@@ -665,7 +688,7 @@ async function main(): Promise<void> {
   }
 
   if (command === "intake") {
-    const outcome = intakeCommand(db, args, DEFAULT_INTAKE_DIR);
+    const outcome = intakeCommand(db, args, dataPaths.intakeDir);
     for (const line of outcome.lines) {
       console.log(line);
     }
