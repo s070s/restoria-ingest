@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { CircuitBreaker, DEFAULT_PACING, gotoGuarded, SourceQueue } from "./core/browser.js";
 import { openDatabase } from "./db/index.js";
 import { enqueueScrapeJob, getBusinessById, listBusinessSources, nextScrapeJob } from "./db/queries.js";
-import { drainLoop, drainOnce, installShutdownHandlers, upsertFromRecord, type AdapterFactory } from "./worker.js";
+import { drainLoop, drainOnce, installShutdownHandlers, resolveDataPaths, upsertFromRecord, type AdapterFactory } from "./worker.js";
 import type { CandidateRef, SourceAdapter, SourceRecord } from "./core/SourceAdapter.js";
 
 /** better-sqlite3 handles and statements made by these tests stay referenced until the
@@ -447,3 +448,38 @@ test("waiting out an open circuit breaker does not count as an attempt", () =>
     assert.equal(result, "skipped-circuit-open");
     assert.equal(readJob(db, id).attempts, 0);
   }));
+
+test("resolveDataPaths: without the setting, data stays under <repo>/data", () => {
+  const paths = resolveDataPaths({}, path.join("repo", "root"));
+  assert.equal(paths.dbPath, path.join("repo", "root", "data", "restoria-ingest.sqlite"));
+  assert.equal(paths.mediaDir, path.join("repo", "root", "data", "media"));
+  assert.equal(paths.intakeDir, path.join("repo", "root", "data", "intake"));
+});
+
+test("resolveDataPaths: an empty setting counts as not set", () => {
+  const paths = resolveDataPaths({ RESTORIA_INGEST_DATA_DIR: "  " }, path.join("repo", "root"));
+  assert.equal(paths.dbPath, path.join("repo", "root", "data", "restoria-ingest.sqlite"));
+});
+
+test("resolveDataPaths: RESTORIA_INGEST_DATA_DIR moves database, media and intake files together", () => {
+  const dataDir = path.resolve("practice-data");
+  const paths = resolveDataPaths({ RESTORIA_INGEST_DATA_DIR: dataDir }, path.join("repo", "root"));
+  assert.equal(paths.dbPath, path.join(dataDir, "restoria-ingest.sqlite"));
+  assert.equal(paths.mediaDir, path.join(dataDir, "media"));
+  assert.equal(paths.intakeDir, path.join(dataDir, "intake"));
+});
+
+test("the CLI creates its database inside RESTORIA_INGEST_DATA_DIR", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "restoria-ingest-datadir-"));
+  try {
+    const result = spawnSync(process.execPath, ["--import", "tsx", "src/worker.ts", "prospects"], {
+      env: { ...process.env, RESTORIA_INGEST_DATA_DIR: dir },
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /0 prospect\(s\)/);
+    assert.ok(existsSync(path.join(dir, "restoria-ingest.sqlite")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
