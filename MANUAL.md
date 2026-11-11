@@ -132,7 +132,7 @@ Doctors you marked as clients never appear.
 - [ ] «Εισαγωγή φόρμας»: upload the file, give the «Όνομα φακέλου», «Εισαγωγή στοιχείων»
 - [ ] Check the record says «Έτοιμο για κατασκευή»
 - [ ] In the record's row press «Δημιουργία demo από την εγγραφή»
-- [ ] Replace the example's doctor name, specialty and biography; remove its hours, mobile and social links; keep the site hidden from search engines
+- [ ] Replace the example's doctor name, specialty, biography and mobile (and its hours if the record had none); keep the site hidden from search engines
 
 **4a. In PowerShell (`restoria-ingest` folder)**
 
@@ -172,8 +172,8 @@ Doctors you marked as clients never appear.
    Restoria's `docs/EDITOR-GUIDE.md`, section "Make a demo site from an intake record", describes the button and what
    to do if it refuses.
 6. Before you show it, check what the new site took from the doctor example: the doctor's name, specialty and
-   biography, and the opening hours, mobile number and social links, are the example's until you change or remove
-   them. Keep the demo hidden from search engines; the file asks
+   biography and the mobile number, and the opening hours when the record had none, are the example's until you
+   change them; profile and social links the record did not have are removed. Keep the demo hidden from search engines; the file asks
    for that (`noindex`).
 
 > **If it goes wrong:** «Εκκρεμούν στοιχεία» → read what it says is wrong (usually a phone or e-mail it cannot
