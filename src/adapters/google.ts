@@ -16,9 +16,9 @@
  */
 
 import type { Page } from "playwright";
-import type { CircuitBreaker, SourceQueue } from "../core/browser.js";
+import type { CircuitBreaker, GotoGuard, SourceQueue } from "../core/browser.js";
 import { gotoGuarded, withSourceSession } from "../core/browser.js";
-import type { Vertical } from "../core/canonical.js";
+import type { RatingScrape, Vertical } from "../core/canonical.js";
 import type {
   CandidateRef,
   Location,
@@ -79,6 +79,164 @@ export async function extractGooglePlaceFields(
   };
 }
 
+// --- reviews (plan 04 §2, RS-p04-01) ---
+
+/** The platform label every review from this adapter carries (the site's `FeaturedReview.source`). */
+export const REVIEW_SOURCE_LABEL = "Google";
+
+const MAX_STARS = 5;
+
+/**
+ * What `scrapeReviews` needs. `manualCapture` is the page's HTML saved by hand from a real, consented
+ * browser session — or a small JSON file `{ average, count, reviews: [{ author, stars, text, originalDate,
+ * sourceUrl? }] }` typed from it. It is the PRIMARY path (see the docblock at the top of this file); only a
+ * target without one is visited live.
+ */
+export interface GoogleReviewsTarget {
+  profileUrl: string;
+  manualCapture?: string;
+}
+
+/** The long-documented class names of Google's reviews panel; re-verify against a real capture. */
+const REVIEW_CLASS = { author: "d4r55", date: "rsqaWe", text: "wiI7pd", average: "fontDisplayLarge" } as const;
+
+/** One review card starts at its `data-review-id` attribute. */
+const REVIEW_CARD_SPLIT = /(?=<[a-z]+[^>]*\sdata-review-id=)/;
+
+function decodeEntities(value: string): string {
+  return value
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&");
+}
+
+function htmlToText(fragment: string): string {
+  return decodeEntities(fragment.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
+}
+
+/** The text of the first element carrying `className`, or "" when there is none. */
+function textOfClass(html: string, className: string): string {
+  const match = new RegExp(`class="[^"]*\\b${className}\\b[^"]*"[^>]*>([\\s\\S]*?)</(?:div|span)>`).exec(html);
+  return match ? htmlToText(match[1]) : "";
+}
+
+/** A rating figure in Google's Greek (`4,7`) or English (`4.7`) notation, or null. */
+function parseAverage(figure: string | undefined): number | null {
+  const average = Number.parseFloat((figure ?? "").replace(",", "."));
+  return Number.isFinite(average) && average >= 0 && average <= MAX_STARS ? average : null;
+}
+
+/** A review count such as `1.234` or `1,234` (thousands separators dropped), or null. */
+function parseCount(figure: string | undefined): number | null {
+  const count = Number.parseInt((figure ?? "").replace(/[.,\s]/g, ""), 10);
+  return Number.isFinite(count) ? count : null;
+}
+
+/** The first review of the engine's shape out of one raw card, or null when it is unusable (no author, stars or text). */
+function toReview(
+  raw: { author: string; stars: number | null; text: string; originalDate: string; sourceUrl: string },
+  profileUrl: string,
+): RatingScrape["reviews"][number] | null {
+  const { author, stars, text } = raw;
+  if (!author || !text || stars === null || !(stars >= 1 && stars <= MAX_STARS)) return null;
+  return {
+    author,
+    stars,
+    text,
+    originalDate: raw.originalDate,
+    sourceUrl: raw.sourceUrl || profileUrl,
+    source: REVIEW_SOURCE_LABEL,
+  };
+}
+
+function parseReviewCard(card: string, profileUrl: string): RatingScrape["reviews"][number] | null {
+  const starsMatch = /aria-label="(\d(?:[.,]\d)?)\s*(?:stars?|αστέρ)/i.exec(card);
+  const linkMatch = /href="([^"]*\/maps\/reviews\/[^"]*)"/.exec(card);
+  return toReview(
+    {
+      author: textOfClass(card, REVIEW_CLASS.author),
+      stars: starsMatch ? Number.parseFloat(starsMatch[1].replace(",", ".")) : null,
+      text: textOfClass(card, REVIEW_CLASS.text),
+      originalDate: textOfClass(card, REVIEW_CLASS.date),
+      sourceUrl: linkMatch ? decodeEntities(linkMatch[1]) : "",
+    },
+    profileUrl,
+  );
+}
+
+function parseHtmlCapture(html: string, profileUrl: string): RatingScrape | null {
+  const [head, ...cards] = html.split(REVIEW_CARD_SPLIT);
+  const average = parseAverage(new RegExp(`class="[^"]*\\b${REVIEW_CLASS.average}\\b[^"]*"[^>]*>\\s*([\\d.,]+)`).exec(head)?.[1]);
+  const count = parseCount(/([\d][\d.,]*)\s*(?:reviews?|κριτικές|κριτική|αξιολογήσεις)/i.exec(head)?.[1]);
+  if (average === null || count === null) return null;
+  const reviews = cards.flatMap((card) => parseReviewCard(card, profileUrl) ?? []);
+  return { average, count, reviews };
+}
+
+function parseJsonCapture(json: string, profileUrl: string): RatingScrape | null {
+  let data: { average?: unknown; count?: unknown; reviews?: unknown };
+  try {
+    data = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  const average = typeof data.average === "number" ? parseAverage(String(data.average)) : null;
+  const count = typeof data.count === "number" && Number.isInteger(data.count) && data.count >= 0 ? data.count : null;
+  if (average === null || count === null) return null;
+  const rawReviews: Record<string, unknown>[] = Array.isArray(data.reviews) ? data.reviews : [];
+  const reviews = rawReviews.flatMap((raw) => {
+    const review = toReview(
+      {
+        author: typeof raw.author === "string" ? raw.author.trim() : "",
+        stars: typeof raw.stars === "number" ? raw.stars : null,
+        text: typeof raw.text === "string" ? raw.text.trim() : "",
+        originalDate: typeof raw.originalDate === "string" ? raw.originalDate : "",
+        sourceUrl: typeof raw.sourceUrl === "string" ? raw.sourceUrl : "",
+      },
+      profileUrl,
+    );
+    return review ?? [];
+  });
+  return { average, count, reviews };
+}
+
+/**
+ * Pure parser of a reviews capture (page HTML, or the hand-made JSON of `GoogleReviewsTarget`) into the
+ * site's `RatingScrape`. Returns null when the capture holds no rating (a consent wall, an empty page,
+ * broken JSON). Reviews with no author, no text or stars outside 1–5 are left out — the site would refuse
+ * them. A review with no link of its own points at `profileUrl`.
+ */
+export function parseGoogleReviews(capture: string, profileUrl: string): RatingScrape | null {
+  const trimmed = capture.trim();
+  return trimmed.startsWith("{") ? parseJsonCapture(trimmed, profileUrl) : parseHtmlCapture(trimmed, profileUrl);
+}
+
+function requireRating(scrape: RatingScrape | null, profileUrl: string): RatingScrape {
+  if (!scrape) throw new Error(`no rating found in the Google capture for ${profileUrl}`);
+  return scrape;
+}
+
+/**
+ * The live fallback: visit the profile with the same block check as `scrape()` (`gotoGuarded` trips the
+ * circuit breaker on a 429, a CAPTCHA or "unusual traffic"), then parse the page's HTML.
+ */
+export async function scrapeReviewsFromPage(
+  page: Pick<Page, "goto" | "evaluate" | "content">,
+  target: GoogleReviewsTarget,
+  guard: GotoGuard,
+): Promise<RatingScrape> {
+  await gotoGuarded(page, target.profileUrl, guard);
+  return requireRating(parseGoogleReviews(await page.content(), target.profileUrl), target.profileUrl);
+}
+
+export interface GoogleAdapter extends SourceAdapter {
+  /** The business's Google rating and reviews, from a manual capture first, a live visit only without one. */
+  scrapeReviews(target: GoogleReviewsTarget): Promise<RatingScrape>;
+}
+
 export interface CreateGoogleAdapterOptions {
   queue: SourceQueue;
   profileDir: string;
@@ -91,7 +249,7 @@ function discoveryQuery(vertical: Vertical, area: string): string {
   return `${kindByVertical[vertical]} ${area}`;
 }
 
-export function createGoogleAdapter(options: CreateGoogleAdapterOptions): SourceAdapter {
+export function createGoogleAdapter(options: CreateGoogleAdapterOptions): GoogleAdapter {
   const session = {
     source: SOURCE,
     profileDir: options.profileDir,
@@ -154,6 +312,21 @@ export function createGoogleAdapter(options: CreateGoogleAdapterOptions): Source
               presence: place.googleMapsUrl ? { googleMaps: place.googleMapsUrl } : {},
             },
           };
+        } finally {
+          await page.close();
+        }
+      });
+    },
+
+    async scrapeReviews(target: GoogleReviewsTarget): Promise<RatingScrape> {
+      // The manual capture is the primary path: no browser, no visit, so a tripped breaker does not matter.
+      if (target.manualCapture !== undefined) {
+        return requireRating(parseGoogleReviews(target.manualCapture, target.profileUrl), target.profileUrl);
+      }
+      return withSourceSession(options.queue, session, async (context) => {
+        const page = await context.newPage();
+        try {
+          return await scrapeReviewsFromPage(page, target, session);
         } finally {
           await page.close();
         }
