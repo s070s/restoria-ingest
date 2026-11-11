@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEFAULT_VERTICAL, isVertical, toDoctorContent } from "./canonical.js";
-import { doctorFixture, exampleContent, FIXTURE_DOCTOR_NAME, mergeMappingOverExample, ratingFixture, sectionProps } from "./_test-helpers.js";
+import { doctorFixture, exampleContent, findExampleLeftovers, FIXTURE_DOCTOR_NAME, mergeMappingOverExample, ratingFixture, sectionProps } from "./_test-helpers.js";
 import type { JsonObject } from "./_test-helpers.js";
 
 /** The moment the reviews were captured; the rating's `asOf` is its date part. */
@@ -121,17 +121,56 @@ test("a scraped record merged over the engine's doctor example overwrites every 
   assert.deepEqual(merged.site, example.site);
   assert.deepEqual(about.body, exampleAbout.body);
   assert.equal(about.portrait, exampleAbout.portrait);
-  assert.equal(practice.medicalSpecialty, (example.practice as JsonObject).medicalSpecialty);
+  assert.equal(practice.medicalSpecialty, null); // the mapping has no specialty enum value; the example's must not stay
 });
 
-test("no example placeholder survives in the mapped blocks of the merged document", () => {
-  const merged = mergeMappingOverExample(toDoctorContent(doctorFixture(), ratingFixture(), CAPTURED_AT));
-  // The example's own pages may still name its doctor; the mapped blocks must not.
-  const mappedBlocks = JSON.stringify([merged.identity, merged.contact, merged.presence, merged.rating, merged.practice]);
-  const placeholders = ["facebook.com/example.clinic", "info@example-clinic.gr", "Λεωφόρος Συγγρού 100", "2026-08-31", "Dr. Ioannis Papadopoulos"];
-  for (const placeholder of placeholders) {
-    assert.ok(!mappedBlocks.includes(placeholder), `${placeholder} survived`);
+/** The example values still in the merged document inside the blocks the mapping produces (pages, theme, … stay the example's). */
+function leftoversInBlocks(merged: JsonObject, example: JsonObject, blocks: JsonObject): string[] {
+  return Object.keys(blocks).flatMap((block) => findExampleLeftovers(merged[block], example[block], blocks[block], block));
+}
+
+test("no example value survives in the mapped blocks unless the mapping produced it or the owner sets it", () => {
+  const example = exampleContent();
+  const cases = [
+    toDoctorContent(doctorFixture(), ratingFixture(), CAPTURED_AT),
+    toDoctorContent(doctorFixture(), { ...ratingFixture(), reviews: [] }, CAPTURED_AT),
+    toDoctorContent(doctorFixture()),
+  ];
+  for (const mapping of cases) {
+    const merged = mergeMappingOverExample(mapping);
+    const { aboutDoctor: _aboutDoctor, ...blocks } = mapping;
+    assert.deepEqual(leftoversInBlocks(merged, example, blocks), []);
   }
+});
+
+test("the walk for example leftovers does flag a value the mapping did not produce", () => {
+  const example = exampleContent();
+  const mapping = toDoctorContent(doctorFixture(), ratingFixture(), CAPTURED_AT);
+  const { aboutDoctor: _aboutDoctor, ...blocks } = mapping;
+  const leaky = mergeMappingOverExample(mapping);
+  (leaky.contact as JsonObject).mobile = (example.contact as JsonObject).mobile; // the leak to catch
+  assert.deepEqual(leftoversInBlocks(leaky, example, blocks), ["contact.mobile"]);
+});
+
+test("the keys the mapping lacks are emptied in the schema's own empty form; the owner-set theme assets stay", () => {
+  const example = exampleContent();
+  const merged = mergeMappingOverExample(toDoctorContent(doctorFixture(), ratingFixture(), CAPTURED_AT));
+  const identity = merged.identity as JsonObject;
+  const contact = merged.contact as JsonObject;
+  const practice = merged.practice as JsonObject;
+  assert.deepEqual(identity.brandLine, { el: "", en: "" });
+  assert.equal(identity.seoSiteName, null);
+  assert.deepEqual(identity.logo, (example.identity as JsonObject).logo);
+  assert.deepEqual(identity.icons, (example.identity as JsonObject).icons);
+  assert.equal(identity.noindex, (example.identity as JsonObject).noindex);
+  assert.equal(contact.mobile, null);
+  assert.deepEqual(contact.hours, []);
+  assert.equal((contact.address as JsonObject).streetEn, "");
+  const socials = contact.socials as JsonObject;
+  for (const key of ["youtube", "x", "threads", "pinterest"]) assert.equal(socials[key], null, key);
+  assert.equal(practice.medicalSpecialty, null);
+  assert.deepEqual((practice.cv as JsonObject).education, []);
+  assert.deepEqual((practice.cv as JsonObject).memberships, []);
 });
 
 test("a scrape with no reviews leaves no example review behind, and no scrape at all clears the example's rating", () => {

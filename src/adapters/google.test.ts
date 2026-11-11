@@ -183,7 +183,7 @@ test("adapter.scrapeReviews uses a manual capture first, without opening a brows
   const circuitBreaker = new CircuitBreaker();
   circuitBreaker.trip("google", "http429"); // an open breaker must not stop a capture that was made by hand
   const adapter = createGoogleAdapter({ queue: new SourceQueue(), profileDir: "unused-profile-dir", circuitBreaker });
-  const scrape = await adapter.scrapeReviews({ profileUrl: PROFILE_URL, manualCapture: REVIEWS_HTML });
+  const scrape = await adapter.scrapeReviews({ profileUrl: PROFILE_URL, manualCapture: REVIEWS_HTML, capturedAt: CAPTURED_AT });
   assert.equal(scrape.average, 4.7);
   assert.equal(scrape.reviews.length, 2);
 });
@@ -197,7 +197,7 @@ test("adapter.scrapeReviews without a capture refuses to go live while the circu
 
 test("adapter.scrapeReviews throws when a manual capture holds no rating", async () => {
   const adapter = createGoogleAdapter({ queue: new SourceQueue(), profileDir: "unused-profile-dir" });
-  await assert.rejects(adapter.scrapeReviews({ profileUrl: PROFILE_URL, manualCapture: "<div>nothing</div>" }), /no rating/);
+  await assert.rejects(adapter.scrapeReviews({ profileUrl: PROFILE_URL, manualCapture: "<div>nothing</div>", capturedAt: CAPTURED_AT }), /no rating/);
 });
 
 // --- review dates, adversarial input, nested text (review findings) ---
@@ -219,8 +219,8 @@ test("a relative review date becomes MM/YYYY from the capture date (UTC), in Eng
     ["a week ago", "08/2026"],
     ["5 days ago", "09/2026"],
     ["7 days ago", "08/2026"],
-    ["a year ago", "09/2025"],
-    ["2 years ago", "09/2024"],
+    ["a year ago", "2025"],
+    ["2 years ago", "2024"],
     ["πριν από 2 μήνες", "07/2026"],
     ["πριν από έναν μήνα", "08/2026"],
     ["πριν από 1 εβδομάδα", "08/2026"],
@@ -228,8 +228,17 @@ test("a relative review date becomes MM/YYYY from the capture date (UTC), in Eng
     ["πριν από μία εβδομάδα", "08/2026"],
     ["πριν από 4 ημέρες", "09/2026"],
     ["πριν από 8 ημέρες", "08/2026"],
-    ["πριν από ένα χρόνο", "09/2025"],
-    ["πριν από 3 χρόνια", "09/2023"],
+    ["πριν από ένα χρόνο", "2025"],
+    ["πριν από 3 χρόνια", "2023"],
+    ["πριν από 2 έτη", "2024"],
+    ["yesterday", "09/2026"],
+    ["today", "09/2026"],
+    ["χθες", "09/2026"],
+    ["σήμερα", "09/2026"],
+    ["Edited 2 months ago", "07/2026"],
+    ["Edited a week ago", "08/2026"],
+    ["Επεξεργάστηκε πριν από 2 μήνες", "07/2026"],
+    ["Επεξεργάστηκε πριν από έναν χρόνο", "2025"],
   ];
   for (const [phrase, expected] of cases) {
     assert.equal(reviewDateOf(phrase), expected, phrase);
@@ -241,29 +250,52 @@ test("relative review dates cross month and year boundaries correctly", () => {
   assert.equal(reviewDateOf("a month ago", "2026-03-31T23:59:00.000Z"), "02/2026");
   assert.equal(reviewDateOf("πριν από 2 μήνες", "2026-01-15T12:00:00.000Z"), "11/2025");
   assert.equal(reviewDateOf("3 weeks ago", "2026-01-10T12:00:00.000Z"), "12/2025");
-  assert.equal(reviewDateOf("a year ago", "2024-02-29T12:00:00.000Z"), "02/2023");
+  assert.equal(reviewDateOf("a year ago", "2024-02-29T12:00:00.000Z"), "2023");
+  assert.equal(reviewDateOf("yesterday", "2026-03-01T00:30:00.000Z"), "02/2026");
+  assert.equal(reviewDateOf("χθες", "2026-01-01T00:30:00.000Z"), "12/2025");
+  assert.equal(reviewDateOf("today", "2026-03-01T00:30:00.000Z"), "03/2026");
+});
+
+test("a year-old review keeps the same date whatever month the capture was made in (no drifting duplicate keys)", () => {
+  for (const month of ["01", "06", "09", "12"]) {
+    assert.equal(reviewDateOf("a year ago", `2026-${month}-15T12:00:00.000Z`), "2025", month);
+    assert.equal(reviewDateOf("πριν από 2 χρόνια", `2026-${month}-15T12:00:00.000Z`), "2024", month);
+  }
 });
 
 test("an absolute review date stays unchanged and an unknown one becomes empty", () => {
   assert.equal(reviewDateOf("12/08/2026"), "12/08/2026");
   assert.equal(reviewDateOf("08/2026"), "08/2026");
   assert.equal(reviewDateOf("2026-08-12"), "2026-08-12");
+  assert.equal(reviewDateOf("2025"), "2025"); // a stored year (what "a year ago" became) stays
   assert.equal(reviewDateOf("last Tuesday-ish"), "");
   assert.equal(reviewDateOf(""), "");
 });
 
 test("a page with a huge run of unfinished tags parses in under 200 ms", () => {
   const head = '<div class="fontDisplayLarge">4,7</div><span>9 reviews</span>';
+  const card = (textClass: string, content: string) =>
+    `${head}<div data-review-id="R1"><div class="d4r55">A</div><span aria-label="5 stars"></span><span class="${textClass}">${content}`;
   const adversarialPages = [
     `${head}${"<a".repeat(500_000)}`,
     `${head}${"data-review-id=".repeat(65_000)}`,
     `${head}${"<a data-review-id=".repeat(55_000)}`,
+    // an unfinished review text, then unfinished tags (the walk for its closing tag)
+    card("wiI7pd", "fine ".concat("<a".repeat(500_000))),
+    // a finished review text full of unfinished tags (the tag stripping)
+    card("wiI7pd", `${"<a".repeat(500_000)}</span>`),
+    // a rating count with a huge run of digits, dots and commas before any word
+    `<div class="fontDisplayLarge">4,7</div>${"1.,".repeat(350_000)}`,
+    // a rating figure class repeated with no tag end
+    `${'<div class="fontDisplayLarge"'.repeat(35_000)}`,
+    // a card id attribute with no end
+    `${head}${'<div data-review-id="'.repeat(45_000)}`,
   ];
   for (const page of adversarialPages) {
     const started = performance.now();
     parseGoogleReviews(page, PROFILE_URL, CAPTURED_AT);
     const elapsed = performance.now() - started;
-    assert.ok(elapsed < 200, `took ${Math.round(elapsed)} ms`);
+    assert.ok(elapsed < 200, `took ${Math.round(elapsed)} ms on page ${adversarialPages.indexOf(page)}`);
   }
 });
 
@@ -299,4 +331,34 @@ test("adapter.scrapeReviews dates relative reviews from the capture date of the 
     scrape.reviews.map((review) => review.originalDate),
     ["11/2025", "12/2025"],
   );
+});
+
+test("a nested element with the review's own id does not split the review", () => {
+  const html = `
+    <div class="fontDisplayLarge">4,7</div><span>9 reviews</span>
+    <div data-review-id="R1">
+      <div class="d4r55">Maria K.</div>
+      <span role="img" aria-label="5 stars"></span>
+      <span class="rsqaWe">a month ago</span>
+      <button data-review-id="R1" aria-label="More">More</button>
+      <span class="wiI7pd">Great visit.</span>
+    </div>
+    <div data-review-id="R2">
+      <div class="d4r55">Nick P.</div>
+      <span role="img" aria-label="4 stars"></span>
+      <span class="wiI7pd">Quick.</span>
+    </div>`;
+  const scrape = parseGoogleReviews(html, PROFILE_URL, CAPTURED_AT);
+  assert.deepEqual(
+    scrape?.reviews.map((review) => [review.author, review.text, review.originalDate]),
+    [
+      ["Maria K.", "Great visit.", "08/2026"],
+      ["Nick P.", "Quick.", ""],
+    ],
+  );
+});
+
+test("adapter.scrapeReviews refuses a manual capture without its capture date, so a relative date is never counted from today", async () => {
+  const adapter = createGoogleAdapter({ queue: new SourceQueue(), profileDir: "unused-profile-dir" });
+  await assert.rejects(adapter.scrapeReviews({ profileUrl: PROFILE_URL, manualCapture: REVIEWS_HTML }), /capturedAt/);
 });

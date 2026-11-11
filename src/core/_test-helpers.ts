@@ -79,18 +79,67 @@ function isPlainObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** The theme assets the site's owner sets by hand; a scrape never produces them, so the example's stay. */
+export const OWNER_SET_PATHS: readonly string[] = ["identity.logo", "identity.icons", "identity.noindex"];
+
+/** Paths whose empty form in the engine's schema is `null` (a nullable object, string or enum), not "" or {}. */
+const NULL_EMPTY_PATHS: readonly string[] = ["identity.seoSiteName", "contact.mobile", "practice.medicalSpecialty"];
+
+/** Prefixes whose children are nullable links in the engine's schema (`Url.nullable()`). */
+const NULL_EMPTY_PREFIXES: readonly string[] = ["presence.", "contact.socials."];
+
+/**
+ * The empty form of an example value, in the shape the engine's schema accepts: null for a nullable field,
+ * "" for text, [] for a list, the same keys emptied for an object (a `Localized` becomes `{ el: "", en: "" }`).
+ * Booleans stay: they are switches with a default, not scraped data.
+ */
+function emptyLike(example: unknown, path: string): unknown {
+  if (NULL_EMPTY_PATHS.includes(path) || NULL_EMPTY_PREFIXES.some((prefix) => path.startsWith(prefix))) return null;
+  if (Array.isArray(example)) return [];
+  if (typeof example === "string") return "";
+  if (typeof example === "number") return null;
+  if (!isPlainObject(example)) return example;
+  return Object.fromEntries(Object.entries(example).map(([key, value]) => [key, emptyLike(value, `${path}.${key}`)]));
+}
+
 /**
  * Lays a mapped block over `base`, key by key. Whatever the mapping produced replaces the base value, a
- * null, an empty text or an empty list included: the scrape found nothing, so the example's placeholder
- * must not survive. Only keys the mapping does not produce keep the base value.
+ * null, an empty text or an empty list included. A key the mapping did not produce is emptied, not kept:
+ * the scrape found nothing for it, so the example's placeholder (its mobile number, hours, English
+ * address, extra socials, CV) must not survive. Only the owner-set theme assets keep the example's value.
  */
-function mergeMapped(base: unknown, mapped: unknown): unknown {
+function mergeMapped(base: unknown, mapped: unknown, path: string): unknown {
   if (!isPlainObject(mapped) || !isPlainObject(base)) return mapped;
-  const merged: JsonObject = { ...base };
-  for (const [key, value] of Object.entries(mapped)) {
-    merged[key] = mergeMapped(base[key], value);
+  const merged: JsonObject = {};
+  for (const key of new Set([...Object.keys(base), ...Object.keys(mapped)])) {
+    const keyPath = `${path}.${key}`;
+    if (key in mapped) merged[key] = mergeMapped(base[key], mapped[key], keyPath);
+    else if (OWNER_SET_PATHS.includes(keyPath)) merged[key] = base[key];
+    else merged[key] = emptyLike(base[key], keyPath);
   }
   return merged;
+}
+
+function isEmptyValue(value: unknown): boolean {
+  return value === null || value === undefined || value === "" || typeof value === "boolean" || (Array.isArray(value) && value.length === 0);
+}
+
+/**
+ * The paths inside the mapped blocks where the merged document still holds a non-empty value of the example
+ * that the mapping did not produce (owner-set theme assets excepted). Empty means no example data leaked.
+ */
+export function findExampleLeftovers(merged: unknown, example: unknown, mapped: unknown, path: string): string[] {
+  if (OWNER_SET_PATHS.includes(path)) return [];
+  if (mapped !== undefined && !isPlainObject(mapped)) return []; // a value the mapping produced
+  if (isPlainObject(merged)) {
+    const exampleObject = isPlainObject(example) ? example : {};
+    const mappedObject = isPlainObject(mapped) ? mapped : {};
+    return Object.entries(merged).flatMap(([key, value]) =>
+      findExampleLeftovers(value, exampleObject[key], mappedObject[key], path ? `${path}.${key}` : key),
+    );
+  }
+  const isSameAsExample = JSON.stringify(merged) === JSON.stringify(example);
+  return !isEmptyValue(merged) && isSameAsExample ? [path] : [];
 }
 
 /** Finds the props of the first `type` section on the page with this `slug`. */
@@ -107,7 +156,11 @@ export function mergeMappingOverExample(
   example: JsonObject = exampleContent(),
 ): JsonObject {
   const { aboutDoctor, ...blocks } = mapping;
-  const merged = mergeMapped(example, blocks) as JsonObject;
+  const merged: JsonObject = { ...example };
+  // Only the blocks the mapping produces are merged key by key; pages, theme and the rest stay the example's.
+  for (const [block, mapped] of Object.entries(blocks)) {
+    merged[block] = mergeMapped(example[block], mapped, block);
+  }
   // Only the title is mapped; the biography and the portrait stay the example's.
   const about = sectionProps(merged, "about", "about-doctor");
   about.title = aboutDoctor.title;
