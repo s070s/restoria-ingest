@@ -57,7 +57,7 @@ Run from the `restoria-ingest` folder. Steps, sample output and what to do when 
 | `npm run worker -- enqueue --source <name> --area <area> --name "<business>" --url <profileUrl> [--vertical doctor]` | Queue one profile. The same `--source`/`--url` (with the same name and area) while the first job is pending is a no-op that prints the existing row id. `--vertical` defaults to `doctor`. |
 | `npm run worker -- drain` | Fetch queued profiles one at a time, human-paced, until empty. Goes to the internet. Ctrl+C finishes the current job, closes the browser and the database, then exits; a second Ctrl+C quits at once. |
 | `npm run worker -- prospects [--area <area>] [--verdict NONE\|MAYBE\|ALL] [--csv <file>]` | Table (+ Excel-ready CSV) of doctors that are not clients. No `--area` = all areas. `NONE` (default) = no website, `MAYBE`, `ALL` = NONE + MAYBE + rows never checked. The CSV is UTF-8 with a BOM, formula-looking text gets a leading `'`, and an existing file is never overwritten. |
-| `npm run worker -- intake --id <id> [--out <file>]` | Writes the demo-site file for Restoria «Πελάτες» → «Εισαγωγή φόρμας» (default `<data>/intake/<id>-<name>.json`). Never overwrites. |
+| `npm run worker -- intake --id <id> [--out <file>]` | Writes the demo-site file for Restoria Clients («Πελάτες») → Form import («Εισαγωγή φόρμας») (default `<data>/intake/<id>-<name>.json`). Never overwrites. |
 | `npm run worker -- mark-client (--id <id> \| --name "<name>") [--undo]` | Marks a business as a client (never purged). |
 | `npm run purge [-- --dry-run]` | Retention purge (below). |
 | `npm run purge -- --business-id <id> [--dry-run] [--include-client]` | Erase one business now. |
@@ -69,7 +69,7 @@ and e-mail go in only in a form Restoria's import accepts (`src/core/restoria-fo
 `isPhoneNumber` and `EMAIL_PATTERN`): a label is dropped, the first of several numbers is used, and the stored text
 and the other numbers go to `notes`; nothing readable → empty value plus a WARNING. Nameless services are left out.
 `presence` carries every doctor key (null when unknown), so no doctor-example link survives. Restoria stores the
-import as a pipeline record; the demo site is made from it with «Δημιουργία demo από την εγγραφή» (Restoria `docs/EDITOR-GUIDE.md`, section "Make a demo site from an intake record").
+import as a pipeline record; the demo site is made from it with Create demo from the entry («Δημιουργία demo από την εγγραφή») (Restoria `docs/EDITOR-GUIDE.md`, section "Make a demo site from an intake record").
 
 ## Settings
 
@@ -117,7 +117,7 @@ email, address, coordinates, website verdict), `business_sources.url / handle / 
 and the image files. Those stay; only `raw_json` is emptied.
 
 Clients are never purged. A business is a client only when you mark it with `mark-client` (everything starts as a
-prospect). The editor's own list, «Πελάτες» in Restoria, has its own button «Εκκαθάριση…» (prospects 12 months after
+prospect). The editor's own list, Clients («Πελάτες») in Restoria, has its own button Clean up… («Εκκαθάριση…») (prospects 12 months after
 their last activity); it reminds you to run this purge too, because the two tools keep separate copies. See also
 `docs/RUNBOOK.md` §2f in the `Restoria` repo.
 

@@ -12,7 +12,7 @@ It finds **doctors who have no website** and collects a doctor's public facts fo
 1. It reads a doctor's public profile (Google, DoctorAnytime, Χρυσός Οδηγός, Vrisko; Instagram, Facebook and TikTok
    only add follower counts and links) and keeps what it found in a database on this PC.
 2. `prospects` lists the doctors in an area with no website: your list of people to pitch.
-3. `intake` writes a file for one of them. Restoria's «Πελάτες» → «Εισαγωγή φόρμας» checks it and keeps it as a
+3. `intake` writes a file for one of them. Restoria's Clients («Πελάτες») → Form import («Εισαγωγή φόρμας») checks it and keeps it as a
    record; you build the demo site from that record.
 
 It runs only on this PC: never deployed, nothing public, no cloud. It is optional: a real client's content comes
@@ -129,9 +129,9 @@ Doctors you marked as clients never appear.
 - [ ] Run `intake --id N`
 - [ ] Read the WARNING lines; open the file and fix what they name
 - [ ] Start the editor (`npm run editor` in the `Restoria` folder)
-- [ ] «Εισαγωγή φόρμας»: upload the file, give the «Όνομα φακέλου», «Εισαγωγή στοιχείων»
-- [ ] Check the record says «Έτοιμο για κατασκευή»
-- [ ] In the record's row press «Δημιουργία demo από την εγγραφή»
+- [ ] Form import («Εισαγωγή φόρμας»): upload the file, give the Folder name («Όνομα φακέλου»), Import details («Εισαγωγή στοιχείων»)
+- [ ] Check the record says Ready to build («Έτοιμο για κατασκευή»)
+- [ ] In the record's row press Create demo from the entry («Δημιουργία demo από την εγγραφή»)
 - [ ] Replace the example's doctor name, specialty, biography and mobile (and its hours if the record had none); keep the site hidden from search engines
 
 **4a. In PowerShell (`restoria-ingest` folder)**
@@ -161,11 +161,11 @@ Doctors you marked as clients never appear.
 3. Start the editor: in PowerShell in the `Restoria` folder run `npm run editor`, then open
    `http://127.0.0.1:3200/restoria` in the browser.
    You should now see the Restoria editor.
-4. Click «Περισσότερα» (⋯) → «Πελάτες» → «Εισαγωγή φόρμας». Upload the file (or paste its text). Type the
-   «Όνομα φακέλου» the demo site will have (for example `dr-example`) and press «Εισαγωγή στοιχείων».
-   You should now see: the record in the list on that page, showing «Έτοιμο για κατασκευή» when every fact passed
-   the check, or «Εκκρεμούν στοιχεία» with what is wrong.
-5. Make the demo site: in Restoria «Πελάτες» → «Εισαγωγή φόρμας», press «Δημιουργία demo από την εγγραφή» in the
+4. Click More («Περισσότερα») (⋯) → Clients («Πελάτες») → Form import («Εισαγωγή φόρμας»). Upload the file (or paste its text). Type the
+   Folder name («Όνομα φακέλου») the demo site will have (for example `dr-example`) and press Import details («Εισαγωγή στοιχείων»).
+   You should now see: the record in the list on that page, showing Ready to build («Έτοιμο για κατασκευή») when every fact passed
+   the check, or Details pending («Εκκρεμούν στοιχεία») with what is wrong.
+5. Make the demo site: in Restoria Clients («Πελάτες») → Form import («Εισαγωγή φόρμας»), press Create demo from the entry («Δημιουργία demo από την εγγραφή») in the
    record's row. It makes the site from the record: the practice's name, phone, e-mail, address, map point, hours,
    services and directory links. The doctor's name, specialty, biography and photos stay the example's until you
    replace them (the banner lists them). It keeps the site hidden from search engines and never publishes it.
@@ -176,8 +176,8 @@ Doctors you marked as clients never appear.
    change them; profile and social links the record did not have are removed. Keep the demo hidden from search engines; the file asks
    for that (`noindex`).
 
-> **If it goes wrong:** «Εκκρεμούν στοιχεία» → read what it says is wrong (usually a phone or e-mail it cannot
-> read), fix it in the file and import again with a new «Όνομα φακέλου».
+> **If it goes wrong:** Details pending («Εκκρεμούν στοιχεία») → read what it says is wrong (usually a phone or e-mail it cannot
+> read), fix it in the file and import again with a new Folder name («Όνομα φακέλου»).
 
 Show the demo to the doctor yourself. The tool never contacts anyone.
 
@@ -249,7 +249,7 @@ Prospects are forgotten 12 months after they were last seen; the raw page detail
 - [ ] Find the id
 - [ ] Dry run for that id
 - [ ] Real erase
-- [ ] Remove the doctor from Restoria's «Πελάτες» too
+- [ ] Remove the doctor from Restoria's Clients («Πελάτες») too
 
 1. Find the id with `prospects` (step 3), then run the dry run (12 is the id):
    ```bash
@@ -262,7 +262,7 @@ Prospects are forgotten 12 months after they were last seen; the raw page detail
    npm run purge -- --business-id 12
    ```
    You should now see: `deleted #12 Dr Example (Ηλιούπολη) with its sources, media and catalog rows`.
-3. Restoria keeps its own copy: remove that doctor from Restoria's «Πελάτες» too.
+3. Restoria keeps its own copy: remove that doctor from Restoria's Clients («Πελάτες») too.
 
 > **If it goes wrong:** `#12 … not purged: it is a client; add --include-client to erase it anyway` → a client is
 > refused on purpose; add `--include-client` only if the erasure request is real. `no business found with id 12` →
