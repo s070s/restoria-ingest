@@ -131,8 +131,8 @@ Doctors you marked as clients never appear.
 - [ ] Start the editor (`npm run editor` in the `Restoria` folder)
 - [ ] «Εισαγωγή φόρμας»: upload the file, give the «Όνομα φακέλου», «Εισαγωγή στοιχείων»
 - [ ] Check the record says «Έτοιμο για κατασκευή»
-- [ ] Open the record and press «Δημιουργία demo από την εγγραφή»
-- [ ] Remove the example's hours, mobile and social links; keep the site hidden from search engines
+- [ ] In the record's row press «Δημιουργία demo από την εγγραφή»
+- [ ] Replace the example's doctor name, specialty and biography; remove its hours, mobile and social links; keep the site hidden from search engines
 
 **4a. In PowerShell (`restoria-ingest` folder)**
 
@@ -165,12 +165,15 @@ Doctors you marked as clients never appear.
    «Όνομα φακέλου» the demo site will have (for example `dr-example`) and press «Εισαγωγή στοιχείων».
    You should now see: the record in the list on that page, showing «Έτοιμο για κατασκευή» when every fact passed
    the check, or «Εκκρεμούν στοιχεία» with what is wrong.
-5. Make the demo site: in Restoria «Πελάτες» → «Εισαγωγή φόρμας», open the imported record and press «Δημιουργία demo από την εγγραφή».
-   It creates the site from the record (the doctor's name, phone, address, directory links and services), keeps it
-   hidden from search engines and never publishes it. Restoria's `docs/EDITOR-GUIDE.md`, section "Make a demo site
-   from an intake record", describes the button and what to do if it refuses.
-6. Before you show it, check what the new site took from the doctor example: opening hours, mobile number and social
-   links are the example's until you change or remove them. Keep the demo hidden from search engines; the file asks
+5. Make the demo site: in Restoria «Πελάτες» → «Εισαγωγή φόρμας», press «Δημιουργία demo από την εγγραφή» in the
+   record's row. It makes the site from the record: the practice's name, phone, e-mail, address, map point, hours,
+   services and directory links. The doctor's name, specialty, biography and photos stay the example's until you
+   replace them (the banner lists them). It keeps the site hidden from search engines and never publishes it.
+   Restoria's `docs/EDITOR-GUIDE.md`, section "Make a demo site from an intake record", describes the button and what
+   to do if it refuses.
+6. Before you show it, check what the new site took from the doctor example: the doctor's name, specialty and
+   biography, and the opening hours, mobile number and social links, are the example's until you change or remove
+   them. Keep the demo hidden from search engines; the file asks
    for that (`noindex`).
 
 > **If it goes wrong:** «Εκκρεμούν στοιχεία» → read what it says is wrong (usually a phone or e-mail it cannot
