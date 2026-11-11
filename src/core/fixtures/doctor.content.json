@@ -1,0 +1,809 @@
+{
+  "schemaVersion": 2,
+  "vertical": "doctor",
+  "identity": {
+    "name": { "el": "Ιατρείο Παπαδόπουλος", "en": "Papadopoulos Medical Practice" },
+    "brandLine": { "el": "Ουρολογική Κλινική", "en": "Urology Clinic" },
+    "domain": "example-clinic.gr",
+    "noindex": true,
+    "seoSiteName": { "el": "Δρ. Παπαδόπουλος – Ουρολόγος", "en": "Dr. Papadopoulos – Urologist" },
+    "logo": "content/media/logo.svg",
+    "icons": {
+      "icon": "content/media/icons/icon.svg",
+      "appleIcon": "content/media/icons/apple-icon.png",
+      "favicon": "content/media/icons/favicon.ico"
+    }
+  },
+  "theme": {
+    "tokens": {
+      "--background": { "light": "#ffffff", "dark": "#ffffff" },
+      "--foreground": { "light": "#18212b", "dark": "#18212b" },
+      "--surface": { "light": "#f3f6f9", "dark": "#f3f6f9" },
+      "--gold": { "light": "#1e5f8c", "dark": "#1e5f8c" },
+      "--gold-soft": { "light": "#2b6f9e", "dark": "#2b6f9e" },
+      "--card": { "light": "#ffffff", "dark": "#ffffff" },
+      "--card-foreground": { "light": "#18212b", "dark": "#18212b" },
+      "--popover": { "light": "#ffffff", "dark": "#ffffff" },
+      "--popover-foreground": { "light": "#18212b", "dark": "#18212b" },
+      "--primary": { "light": "#1e5f8c", "dark": "#1e5f8c" },
+      "--primary-foreground": { "light": "#ffffff", "dark": "#ffffff" },
+      "--secondary": { "light": "#f3f6f9", "dark": "#f3f6f9" },
+      "--secondary-foreground": { "light": "#18212b", "dark": "#18212b" },
+      "--muted": { "light": "#f3f6f9", "dark": "#f3f6f9" },
+      "--muted-foreground": { "light": "#56616d", "dark": "#56616d" },
+      "--accent": { "light": "#eaf1f7", "dark": "#eaf1f7" },
+      "--accent-foreground": { "light": "#18212b", "dark": "#18212b" },
+      "--destructive": { "light": "#b42318", "dark": "#b42318" },
+      "--border": { "light": "color-mix(in srgb, #1e5f8c 16%, transparent)", "dark": "color-mix(in srgb, #1e5f8c 16%, transparent)" },
+      "--input": { "light": "color-mix(in srgb, #18212b 55%, transparent)", "dark": "color-mix(in srgb, #18212b 55%, transparent)" },
+      "--ring": { "light": "color-mix(in srgb, #1e5f8c 70%, transparent)", "dark": "color-mix(in srgb, #1e5f8c 70%, transparent)" }
+    },
+    "fonts": {
+      "heading": {
+        "family": "Manrope",
+        "source": "google",
+        "url": null,
+        "fallback": "sans-serif",
+        "weights": [300, 400, 700]
+      },
+      "body": {
+        "family": "Manrope",
+        "source": "google",
+        "url": null,
+        "fallback": "sans-serif",
+        "weights": [300, 400, 700]
+      }
+    },
+    "textStyles": {
+      "body": { "fontRef": "body", "weight": 300 },
+      "heading1": { "fontRef": "heading", "weight": 700 },
+      "heading2": { "fontRef": "heading", "weight": 700 },
+      "heading3": { "fontRef": "heading", "weight": 700 },
+      "kicker": { "fontRef": "body", "weight": 400, "sizeRem": { "desktop": 0.75, "tablet": 0.75, "mobile": 0.75 } }
+    },
+    "baseFontSize": 106.25
+  },
+  "contact": {
+    "phone": "+302101234567",
+    "mobile": "+44 7700 900123",
+    "email": "info@example-clinic.gr",
+    "address": {
+      "street": "Λεωφόρος Συγγρού 100",
+      "zip": "11741",
+      "area": "Νέος Κόσμος",
+      "city": "Αθήνα",
+      "full": "Λεωφόρος Συγγρού 100, Νέος Κόσμος, 11741 Αθήνα",
+      "streetEn": "100 Syngrou Avenue",
+      "areaEn": "Nea Kosmos",
+      "cityEn": "Athens"
+    },
+    "coords": { "lat": 37.9575, "lng": 23.7162 },
+    "hours": [
+      {
+        "day": "monday",
+        "open": true,
+        "ranges": [{ "open": "09:00", "close": "13:00" }, { "open": "17:00", "close": "20:00" }]
+      },
+      { "day": "tuesday", "open": true, "ranges": [{ "open": "09:00", "close": "13:00" }] },
+      { "day": "wednesday", "open": true, "ranges": [{ "open": "09:00", "close": "13:00" }] },
+      {
+        "day": "thursday",
+        "open": true,
+        "ranges": [{ "open": "09:00", "close": "13:00" }, { "open": "17:00", "close": "20:00" }]
+      },
+      { "day": "friday", "open": true, "ranges": [{ "open": "09:00", "close": "13:00" }] },
+      { "day": "saturday", "open": false },
+      { "day": "sunday", "open": false }
+    ],
+    "socials": {
+      "linkedin": "https://www.linkedin.com/in/example-papadopoulos",
+      "instagram": "https://www.instagram.com/example_clinic",
+      "facebook": "https://www.facebook.com/example.clinic",
+      "tiktok": "https://www.tiktok.com/@example_clinic",
+      "youtube": "https://www.youtube.com/@example-clinic",
+      "x": "https://x.com/example_clinic",
+      "threads": "https://www.threads.net/@example_clinic",
+      "pinterest": "https://www.pinterest.com/example_clinic"
+    }
+  },
+  "integrations": {
+    "formDelivery": { "enabled": false },
+    "turnstile": { "siteKey": null }
+  },
+  "presence": {
+    "doctoranytime": "https://www.doctoranytime.gr/giatros/example-papadopoulos",
+    "google": "https://www.google.com/maps/place/example-clinic",
+    "googleMaps": "https://maps.google.com/?cid=123456789",
+    "xrysosOdigos": "https://www.xo.gr/business/example-clinic"
+  },
+  "rating": {
+    "average": 4.9,
+    "count": 87,
+    "asOf": "2026-08-31",
+    "featuredReviews": [
+      {
+        "author": "Μαρία Κ.",
+        "stars": 5,
+        "text": "Άψογη εξυπηρέτηση και σαφής ενημέρωση σε κάθε βήμα. Ο γιατρός αφιέρωσε όσο χρόνο χρειαζόταν και απάντησε σε όλες μου τις απορίες.",
+        "originalDate": "12/08/2026",
+        "sourceUrl": "https://www.doctoranytime.gr/giatros/example-papadopoulos",
+        "source": "DoctorAnytime"
+      },
+      {
+        "author": "Γιώργος Α.",
+        "stars": 5,
+        "text": "Γρήγορο ραντεβού, ξεκάθαρη εξήγηση της διαδικασίας και ουσιαστική φροντίδα. Το συστήνω ανεπιφύλακτα.",
+        "originalDate": "27/07/2026",
+        "sourceUrl": "https://www.doctoranytime.gr/giatros/example-papadopoulos",
+        "source": "DoctorAnytime"
+      }
+    ]
+  },
+  "site": {
+    "header": {
+      "cta": {
+        "label": { "el": "Ραντεβού", "en": "Book" },
+        "href": "https://www.doctoranytime.gr/giatros/example-papadopoulos"
+      },
+      "showBrandLine": false,
+      "mobileLayout": "centered",
+      "homeLink": true,
+      "groups": [
+        { "key": "about", "label": { "el": "Σχετικά με τον Ιατρό", "en": "About the doctor" }, "order": 1 },
+        { "key": "services", "label": { "el": "Υπηρεσίες", "en": "Services" }, "order": 2, "source": "services" }
+      ]
+    },
+    "footer": {
+      "blurb": {
+        "el": "Ουρολογικό ιατρείο στον Νέο Κόσμο της Αθήνας — διάγνωση, θεραπεία και φροντίδα με έμφαση στον άνθρωπο.",
+        "en": "Urology practice in Nea Kosmos, Athens — diagnosis, treatment and care with a focus on the person."
+      },
+      "newsletter": null,
+      "showLocation": false,
+      "showRegistry": true,
+      "showUpdated": true,
+      "brandIcons": "always"
+    },
+    "notFound": {
+      "title": { "el": "Η σελίδα δεν βρέθηκε", "en": "Page not found" },
+      "body": {
+        "el": "Η σελίδα που αναζητάτε δεν υπάρχει ή έχει μετακινηθεί.",
+        "en": "The page you are looking for does not exist or has moved."
+      }
+    }
+  },
+  "practice": {
+    "doctorName": { "el": "Δρ. Ιωάννης Παπαδόπουλος", "en": "Dr. Ioannis Papadopoulos" },
+    "specialty": { "el": "Ουρολόγος – Χειρουργός", "en": "Urologist – Surgeon" },
+    "medicalSpecialty": "Urologic",
+    "credentials": [
+      {
+        "title": { "el": "Διδάκτωρ Ιατρικής Σχολής Αθηνών", "en": "PhD, Athens Medical School" },
+        "year": 2010,
+        "institution": "Εθνικό και Καποδιστριακό Πανεπιστήμιο Αθηνών"
+      },
+      {
+        "title": { "el": "Ειδίκευση Ουρολογίας", "en": "Urology Residency" },
+        "year": 2008,
+        "institution": "Γενικό Νοσοκομείο Αθηνών «Γ. Γεννηματάς»"
+      }
+    ],
+    "services": [
+      {
+        "slug": "cystoscopy",
+        "name": { "el": "Κυστεοσκόπηση", "en": "Cystoscopy" },
+        "description": {
+          "el": "Διαγνωστική εξέταση της ουροδόχου κύστης.",
+          "en": "Diagnostic examination of the bladder."
+        },
+        "duration": 30,
+        "icon": "content/media/services/cystoscopy.svg",
+        "image": "content/media/services/cystoscopy-hero.svg",
+        "imageAlt": {
+          "el": "Αφηρημένο σχέδιο σε γαλάζιους τόνους (παράδειγμα)",
+          "en": "Abstract drawing in soft blue tones (sample)"
+        },
+        "body": {
+          "el": "Η κυστεοσκόπηση είναι εξέταση κατά την οποία ο ιατρός παρατηρεί το εσωτερικό της ουροδόχου κύστης με ένα λεπτό ενδοσκόπιο. Το κείμενο αυτό είναι παράδειγμα για το φανταστικό ιατρείο του εγχειριδίου και δεν αποτελεί ιατρική οδηγία.\n\nΠριν από την εξέταση ο ιατρός εξηγεί τη διαδικασία και απαντά στις ερωτήσεις σας. Για να κλείσετε ραντεβού, χρησιμοποιήστε το κουμπί παρακάτω.",
+          "en": "Cystoscopy is an examination in which the doctor looks at the inside of the bladder with a thin endoscope. This text is a sample for the fictional practice in the documentation and is not medical advice.\n\nBefore the examination the doctor explains the procedure and answers your questions. To book an appointment, use the button below."
+        },
+        "seo": {
+          "title": {
+            "el": "Κυστεοσκόπηση στον Νέο Κόσμο",
+            "en": "Cystoscopy in Nea Kosmos"
+          },
+          "description": {
+            "el": "Διαγνωστική εξέταση της ουροδόχου κύστης. Κλείστε ραντεβού online με τον ουρολόγο Δρ. Ιωάννη Παπαδόπουλο στον Νέο Κόσμο, Αθήνα.",
+            "en": "Diagnostic examination of the bladder. Book an appointment online with urologist Dr. Ioannis Papadopoulos in Nea Kosmos, Athens."
+          }
+        }
+      },
+      {
+        "slug": "consultation",
+        "name": { "el": "Ιατρική Συμβουλή", "en": "Consultation" },
+        "description": { "el": "Αρχική εκτίμηση και καθοδήγηση.", "en": "Initial assessment and guidance." },
+        "duration": 20,
+        "icon": null,
+        "seo": {
+          "title": {
+            "el": "Ιατρική συμβουλή ουρολόγου",
+            "en": "Urology Consultation"
+          },
+          "description": {
+            "el": "Αρχική εκτίμηση και καθοδήγηση. Κλείστε ραντεβού online με τον ουρολόγο Δρ. Ιωάννη Παπαδόπουλο στον Νέο Κόσμο, Αθήνα.",
+            "en": "Initial assessment and guidance. Book an appointment online with urologist Dr. Ioannis Papadopoulos in Nea Kosmos, Athens."
+          }
+        }
+      }
+    ],
+    "insurance": ["ΕΟΠΥΥ", "Εθνική Ασφαλιστική", "Interamerican"],
+    "languages": ["el", "en"],
+    "registrationNo": "ΠΙΣ-12345",
+    "expertise": [
+      { "el": "Λαπαροσκοπική Ουρολογία", "en": "Laparoscopic Urology" },
+      { "el": "Ανδρολογία", "en": "Andrology" }
+    ],
+    "cv": {
+      "education": [
+        {
+          "title": { "el": "Πτυχίο Ιατρικής", "en": "Medical Degree" },
+          "subtitle": { "el": "Πανεπιστήμιο Αθηνών", "en": "University of Athens" },
+          "period": { "el": "1998–2004", "en": "1998–2004" }
+        }
+      ],
+      "experience": [
+        {
+          "title": { "el": "Επιμελητής Ουρολογίας", "en": "Urology Attending Physician" },
+          "subtitle": { "el": "Νοσοκομείο «Ευαγγελισμός»", "en": "Evangelismos Hospital" },
+          "period": { "el": "2010–2018", "en": "2010–2018" }
+        }
+      ],
+      "collaborations": [],
+      "memberships": [
+        {
+          "title": { "el": "Ελληνική Ουρολογική Εταιρεία", "en": "Hellenic Urological Association" },
+          "subtitle": null,
+          "period": null
+        }
+      ],
+      "publications": []
+    }
+  },
+  "pages": [
+    {
+      "slug": "home",
+      "seo": {
+        "title": {
+          "el": "Δρ. Ιωάννης Παπαδόπουλος – Ουρολόγος στην Αθήνα",
+          "en": "Dr. Ioannis Papadopoulos – Urologist in Athens"
+        },
+        "description": {
+          "el": "Ουρολογικό ιατρείο στον Νέο Κόσμο: διάγνωση, κυστεοσκόπηση και θεραπεία με έμφαση στη σαφή ενημέρωση. Κλείστε ραντεβού online.",
+          "en": "Urology practice in Nea Kosmos, Athens: diagnosis, cystoscopy and treatment with a focus on clear communication. Book an appointment online."
+        },
+        "ogImage": "content/media/og-el.png"
+      },
+      "nav": { "label": { "el": "Αρχική", "en": "Home" }, "order": 0, "area": "header" },
+      "sections": [
+        {
+          "type": "doctor-hero",
+          "props": {
+            "kicker": { "el": "Ουρολογική Κλινική", "en": "Urology Clinic" },
+            "doctorName": { "el": "Δρ. Ιωάννης Παπαδόπουλος", "en": "Dr. Ioannis Papadopoulos" },
+            "specialty": { "el": "Ουρολόγος – Χειρουργός", "en": "Urologist – Surgeon" },
+            "trustLine": {
+              "el": "Άνω των 15 ετών εμπειρίας στην ουρολογική φροντίδα.",
+              "en": "Over 15 years of experience in urological care."
+            },
+            "layout": "centered",
+            "background": "content/media/hero-bg.jpg",
+            "backgroundVeil": 70,
+            "portrait": "content/media/portrait.svg",
+            "portraitAlt": {
+              "el": "Πορτρέτο του Δρ. Ιωάννη Παπαδόπουλου",
+              "en": "Portrait of Dr. Ioannis Papadopoulos"
+            },
+            "bookOnlineLabel": { "el": "Κλείστε ραντεβού online", "en": "Book online" },
+            "bookDoctorAnytimeLabel": { "el": "Κλείστε ραντεβού", "en": "Book an appointment" },
+            "bookDoctorAnytimeSecondaryLabel": { "el": "…στο DoctorAnytime", "en": "…on DoctorAnytime" },
+            "desktopButtons": true
+          }
+        },
+        {
+          "type": "services",
+          "props": {
+            "kicker": { "el": "Υπηρεσίες", "en": "Services" },
+            "title": { "el": "Τι προσφέρουμε", "en": "What we offer" },
+            "defaultIcon": "content/media/services/default.svg"
+          }
+        },
+        {
+          "type": "credentials",
+          "props": {
+            "kicker": { "el": "Διαπιστεύσεις", "en": "Credentials" },
+            "title": { "el": "Σπουδές & εμπειρία", "en": "Education & experience" },
+            "registrationNoLabel": { "el": "Αρ. Μητρώου Ιατρικού Συλλόγου", "en": "Medical Council Registration No." },
+            "languagesLabel": { "el": "Γλώσσες", "en": "Languages" }
+          }
+        },
+        {
+          "type": "insurance",
+          "props": {
+            "kicker": { "el": "Ασφάλιση", "en": "Insurance" },
+            "title": { "el": "Αποδεκτοί φορείς / ασφάλειες", "en": "Accepted insurers / funds" }
+          }
+        },
+        {
+          "type": "cv",
+          "props": {
+            "kicker": { "el": "Βιογραφικό", "en": "CV" },
+            "title": { "el": "Βιογραφικό & καριέρα", "en": "CV & career" },
+            "headings": {
+              "education": { "el": "Σπουδές", "en": "Education" },
+              "experience": { "el": "Επαγγελματική εμπειρία", "en": "Professional experience" },
+              "collaborations": {
+                "el": "Συνεργασίες με Νοσοκομεία & Κλινικές",
+                "en": "Hospital & clinic collaborations"
+              },
+              "memberships": { "el": "Μέλος συλλόγων", "en": "Society memberships" },
+              "publications": { "el": "Ακαδημαϊκές δημοσιεύσεις", "en": "Academic publications" },
+              "languages": { "el": "Ξένες γλώσσες", "en": "Foreign languages" }
+            }
+          }
+        },
+        {
+          "type": "expertise",
+          "props": {
+            "kicker": { "el": "Εξειδίκευση", "en": "Expertise" },
+            "title": { "el": "Σχετική εμπειρία", "en": "Relevant experience" }
+          }
+        },
+        {
+          "type": "reviews-strip",
+          "props": {
+            "kicker": { "el": "Κριτικές", "en": "Reviews" },
+            "title": { "el": "Τι λένε οι ασθενείς μας", "en": "What our patients say" },
+            "limit": 6,
+            "note": {
+              "el": "Βαθμολογία και κριτικές από το DoctorAnytime",
+              "en": "Rating and reviews from DoctorAnytime"
+            },
+            "basedOn": { "el": "με βάση {count} κριτικές", "en": "based on {count} reviews" },
+            "reviewSources": ["google", "doctoranytime"],
+            "allOn": { "el": "Όλες οι κριτικές στο {platform}", "en": "All reviews on {platform}" },
+            "rhythm": "compact"
+          }
+        },
+        { "type": "map-embed", "props": {} },
+        {
+          "type": "presence-links",
+          "props": {
+            "title": { "el": "Βρείτε μας σε", "en": "Find us on" },
+            "labels": { "google": { "el": "Κριτικές Google", "en": "Google Reviews" } },
+            "rhythm": "compact"
+          }
+        }
+      ]
+    },
+    {
+      "slug": "about",
+      "seo": {
+        "title": {
+          "el": "Βιογραφικό και σπουδές ουρολόγου",
+          "en": "Urologist Biography"
+        },
+        "description": {
+          "el": "Το βιογραφικό, οι σπουδές και η επαγγελματική εμπειρία του Δρ. Ιωάννη Παπαδόπουλου, ουρολόγου-χειρουργού στον Νέο Κόσμο, στην Αθήνα.",
+          "en": "The biography, education and professional experience of Dr. Ioannis Papadopoulos, urologist and surgeon in Nea Kosmos, Athens."
+        }
+      },
+      "nav": { "label": { "el": "Ο Ιατρός", "en": "The doctor" }, "order": 1, "area": "header", "group": "about" },
+      "sections": [
+        {
+          "type": "about-doctor",
+          "props": {
+            "kicker": { "el": "Ο ιατρός", "en": "The doctor" },
+            "title": { "el": "Δρ. Ιωάννης Παπαδόπουλος", "en": "Dr. Ioannis Papadopoulos" },
+            "body": {
+              "el": "Ο Δρ. Παπαδόπουλος είναι ουρολόγος-χειρουργός με πάνω από δεκαπέντε χρόνια εμπειρίας στη διάγνωση και τη θεραπεία παθήσεων του ουροποιητικού. Πιστεύει σε μια σχέση εμπιστοσύνης με κάθε ασθενή: χρόνο για την ακρόαση, σαφείς εξηγήσεις και θεραπευτικό πλάνο που προσαρμόζεται στις ανάγκες του.",
+              "en": "Dr. Papadopoulos is a urologist and surgeon with more than fifteen years of experience in diagnosing and treating urinary tract conditions. He believes in a relationship of trust with every patient: time to listen, clear explanations and a treatment plan tailored to their needs."
+            },
+            "portrait": "content/media/portrait.svg",
+            "portraitAlt": {
+              "el": "Πορτρέτο του Δρ. Ιωάννη Παπαδόπουλου",
+              "en": "Portrait of Dr. Ioannis Papadopoulos"
+            }
+          }
+        },
+        {
+          "type": "cv",
+          "props": {
+            "kicker": { "el": "Βιογραφικό", "en": "CV" },
+            "title": { "el": "Βιογραφικό & καριέρα", "en": "CV & career" },
+            "headings": {
+              "education": { "el": "Σπουδές", "en": "Education" },
+              "experience": { "el": "Επαγγελματική εμπειρία", "en": "Professional experience" },
+              "collaborations": {
+                "el": "Συνεργασίες με Νοσοκομεία & Κλινικές",
+                "en": "Hospital & clinic collaborations"
+              },
+              "memberships": { "el": "Μέλος συλλόγων", "en": "Society memberships" },
+              "publications": { "el": "Ακαδημαϊκές δημοσιεύσεις", "en": "Academic publications" },
+              "languages": { "el": "Ξένες γλώσσες", "en": "Foreign languages" }
+            },
+            "registrationNoLabel": { "el": "Αρ. Μητρώου Ιατρικού Συλλόγου", "en": "Medical Council Registration No." }
+          }
+        }
+      ]
+    },
+    {
+      "slug": "services",
+      "seo": {
+        "title": {
+          "el": "Υπηρεσίες ουρολογίας στην Αθήνα",
+          "en": "Urology Services, Athens"
+        },
+        "description": {
+          "el": "Οι υπηρεσίες του ιατρείου του Δρ. Παπαδόπουλου στον Νέο Κόσμο: ιατρική συμβουλή και κυστεοσκόπηση. Κλείστε ραντεβού online.",
+          "en": "The services of Dr. Papadopoulos's practice in Nea Kosmos, Athens: consultation and cystoscopy. Book an appointment online."
+        }
+      },
+      "nav": { "label": { "el": "Όλες οι υπηρεσίες", "en": "All services" }, "order": 0, "area": "header", "group": "services" },
+      "sections": [
+        {
+          "type": "services",
+          "props": {
+            "kicker": { "el": "Υπηρεσίες", "en": "Services" },
+            "title": { "el": "Τι προσφέρουμε", "en": "What we offer" },
+            "defaultIcon": "content/media/services/default.svg"
+          }
+        },
+        {
+          "type": "expertise",
+          "props": {
+            "kicker": { "el": "Εξειδίκευση", "en": "Expertise" },
+            "title": { "el": "Σχετική εμπειρία", "en": "Relevant experience" }
+          }
+        }
+      ]
+    },
+    {
+      "slug": "gallery",
+      "seo": {
+        "title": {
+          "el": "Ο χώρος του ιατρείου",
+          "en": "The Practice Space"
+        },
+        "description": {
+          "el": "Φωτογραφίες από τους χώρους του Ιατρείου Παπαδόπουλος στον Νέο Κόσμο: υποδοχή, χώρος αναμονής και εξεταστήριο, πριν την επίσκεψή σας.",
+          "en": "Photos of the Papadopoulos Medical Practice in Nea Kosmos, Athens: reception, waiting room and consulting room, before your visit."
+        }
+      },
+      "nav": { "label": { "el": "Ο Χώρος", "en": "The Practice" }, "order": 2, "area": "header", "group": "about" },
+      "sections": [
+        {
+          "type": "photo-gallery",
+          "props": {
+            "kicker": { "el": "Το ιατρείο", "en": "The practice" },
+            "title": { "el": "Ο χώρος μας", "en": "Our practice" },
+            "intro": { "el": "Μια ματιά στους χώρους του ιατρείου.", "en": "A look around the practice." },
+            "photos": [
+              {
+                "photo": "content/media/gallery/placeholder-1.svg",
+                "alt": { "el": "Η είσοδος του ιατρείου", "en": "The entrance of the practice" },
+                "caption": { "el": "Άνετη πρόσβαση για όλους", "en": "Easy access for everyone" }
+              },
+              {
+                "photo": "content/media/gallery/placeholder-2.svg",
+                "alt": { "el": "Η γραμματεία στην υποδοχή", "en": "The reception desk" },
+                "caption": null
+              },
+              {
+                "photo": "content/media/gallery/placeholder-3.svg",
+                "alt": { "el": "Ο χώρος αναμονής με καθίσματα", "en": "The waiting room with seating" },
+                "caption": null
+              },
+              {
+                "photo": "content/media/gallery/placeholder-4.svg",
+                "alt": { "el": "Το γραφείο του ιατρού", "en": "The doctor's consulting room" },
+                "caption": { "el": "Ένα ήσυχο, ιδιωτικό περιβάλλον", "en": "A quiet, private setting" }
+              },
+              {
+                "photo": "content/media/gallery/placeholder-5.svg",
+                "alt": { "el": "Το εξεταστήριο", "en": "The examination room" },
+                "caption": null
+              },
+              {
+                "photo": "content/media/gallery/placeholder-6.svg",
+                "alt": { "el": "Ο υπερηχογράφος του ιατρείου", "en": "The practice's ultrasound machine" },
+                "caption": null
+              },
+              {
+                "photo": "content/media/gallery/placeholder-7.svg",
+                "alt": { "el": "Ο διάδρομος του ιατρείου", "en": "The corridor of the practice" },
+                "caption": null
+              },
+              {
+                "photo": "content/media/gallery/placeholder-8.svg",
+                "alt": { "el": "Ο χώρος αποστείρωσης", "en": "The sterilisation room" },
+                "caption": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "slug": "contact",
+      "seo": {
+        "title": {
+          "el": "Επικοινωνία και ραντεβού",
+          "en": "Contact and Appointments"
+        },
+        "description": {
+          "el": "Διεύθυνση, τηλέφωνο, ώρες λειτουργίας, χάρτης και φόρμα επικοινωνίας του ιατρείου στον Νέο Κόσμο. Κλείστε ραντεβού με τον Δρ. Παπαδόπουλο.",
+          "en": "Address, phone, opening hours, map and contact form of the practice in Nea Kosmos, Athens. Book an appointment with Dr. Papadopoulos."
+        }
+      },
+      "nav": { "label": { "el": "Επικοινωνία", "en": "Contact" }, "order": 3, "area": "header" },
+      "sections": [
+        {
+          "type": "contact-details",
+          "props": {
+            "kicker": { "el": "Επικοινωνία", "en": "Contact" },
+            "title": { "el": "Κλείστε ραντεβού ή επισκεφθείτε μας", "en": "Book an appointment or visit us" },
+            "intro": {
+              "el": "Είμαστε στη διάθεσή σας για ραντεβού, πληροφορίες και οποιαδήποτε απορία.",
+              "en": "We are here for appointments, information and any question you may have."
+            },
+            "addressTitle": { "el": "Διεύθυνση", "en": "Address" },
+            "phoneTitle": { "el": "Τηλέφωνο", "en": "Phone" },
+            "hoursTitle": { "el": "Ώρες λειτουργίας", "en": "Opening hours" },
+            "parkingTitle": { "el": "Στάθμευση", "en": "Parking" },
+            "parkingBody": {
+              "el": "Δωρεάν χώρος στάθμευσης στην είσοδο του κτιρίου.",
+              "en": "Free parking at the entrance of the building."
+            }
+          }
+        },
+        {
+          "type": "map-embed",
+          "props": {
+            "embedUrl": "https://maps.google.com/maps?q=%CE%9B%CE%B5%CF%89%CF%86.%20%CE%A3%CF%85%CE%B3%CE%B3%CF%81%CE%BF%CF%8D%20100%2C%20%CE%91%CE%B8%CE%AE%CE%BD%CE%B1&z=16&output=embed"
+          }
+        },
+        {
+          "type": "presence-links",
+          "props": {
+            "title": { "el": "Βρείτε μας σε", "en": "Find us on" },
+            "labels": { "google": { "el": "Κριτικές Google", "en": "Google Reviews" } },
+            "rhythm": "compact"
+          }
+        },
+        {
+          "type": "contact-form",
+          "props": {
+            "title": { "el": "Στείλτε μας μήνυμα", "en": "Send us a message" },
+            "intro": {
+              "el": "Για ραντεβού προτιμήστε το DoctorAnytime· για ό,τι άλλο, γράψτε μας.",
+              "en": "For appointments prefer DoctorAnytime; for anything else, write to us."
+            },
+            "formId": "contact",
+            "consentText": {
+              "el": "Συναινώ να χρησιμοποιηθούν τα στοιχεία μου μόνο για να απαντηθεί το μήνυμά μου. Δεν αποθηκεύονται στον ιστότοπο.",
+              "en": "I consent to my details being used only to answer my message. They are not stored on the website."
+            },
+            "disabledNotice": {
+              "el": "Η φόρμα θα ενεργοποιηθεί μόλις συνδεθεί το domain του ιατρείου. Στο μεταξύ καλέστε μας.",
+              "en": "The form will be enabled once the practice's domain is connected. Meanwhile, please call us."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "slug": "privacy",
+      "seo": {
+        "title": {
+          "el": "Πολιτική απορρήτου",
+          "en": "Privacy Policy"
+        },
+        "description": {
+          "el": "Πολιτική απορρήτου του ιστότοπου του Ιατρείου Παπαδόπουλος: ποια δεδομένα συλλέγονται, τα στατιστικά και τα cookies, και τα δικαιώματά σας.",
+          "en": "Privacy policy of the Papadopoulos Medical Practice website: what data is collected, statistics and cookies, and your rights as a visitor."
+        }
+      },
+      "nav": { "label": { "el": "Πολιτική Απορρήτου", "en": "Privacy Policy" }, "order": 1, "area": "legal" },
+      "sections": [
+        {
+          "type": "legal",
+          "props": {
+            "title": { "el": "Πολιτική Απορρήτου", "en": "Privacy Policy" },
+            "lastUpdated": { "el": "Τελευταία ενημέρωση: Σεπτέμβριος 2026", "en": "Last updated: September 2026" },
+            "sections": [
+              {
+                "h": { "el": "Ποιοι είμαστε", "en": "Who we are" },
+                "p": {
+                  "el": "Ο ιστότοπος αυτός ανήκει στο «Ιατρείο Παπαδόπουλος» (Λεωφόρος Συγγρού 100, 11741 Νέος Κόσμος, Αθήνα). Πρόκειται για ενδεικτικό κείμενο ενός ιστότοπου-παραδείγματος και δεν αντιστοιχεί σε υπαρκτό ιατρείο.",
+                  "en": "This website belongs to the “Papadopoulos Medical Practice” (100 Syngrou Avenue, 11741 Nea Kosmos, Athens). It is placeholder text of an example website and does not correspond to a real practice."
+                }
+              },
+              {
+                "h": { "el": "Ποια δεδομένα συλλέγουμε", "en": "What data we collect" },
+                "p": {
+                  "el": "Ο ιστότοπος δεν περιέχει φόρμες και δεν συλλέγει δεδομένα υγείας. Τα ραντεβού κλείνονται μέσω της πλατφόρμας DoctorAnytime ή τηλεφωνικά, και οι πληροφορίες που δίνετε εκεί διέπονται από τη δική τους πολιτική απορρήτου.",
+                  "en": "The website has no forms and collects no health data. Appointments are booked through the DoctorAnytime platform or by phone, and the information you give there is governed by their own privacy policy."
+                }
+              },
+              {
+                "h": { "el": "Στατιστικά και cookies", "en": "Statistics and cookies" },
+                "p": {
+                  "el": "Ο ιστότοπος μπορεί να χρησιμοποιεί ανώνυμα στατιστικά επισκεψιμότητας. Δεν χρησιμοποιούμε cookies διαφήμισης.",
+                  "en": "The website may use anonymous traffic statistics. We do not use advertising cookies."
+                }
+              },
+              {
+                "h": { "el": "Χάρτης Google", "en": "Google Map" },
+                "p": {
+                  "el": "Οι σελίδες που περιέχουν χάρτη φορτώνουν αυτόματα τον ενσωματωμένο χάρτη Google Maps όταν φτάσετε σε αυτόν. Κατά τη φόρτωση ο browser σας διαβιβάζει στην Google τη διεύθυνση IP σας και τεχνικά στοιχεία της σύνδεσης, τα οποία η Google επεξεργάζεται ως ανεξάρτητος υπεύθυνος επεξεργασίας, σύμφωνα με τη δική της πολιτική απορρήτου. Περισσότερα στην Πολιτική Cookies.",
+                  "en": "Pages that contain a map load the embedded Google Maps map automatically when you reach it. While it loads, your browser sends Google your IP address and technical details of the connection, which Google processes as an independent controller under its own privacy policy. See the Cookie Policy for details."
+                }
+              },
+              {
+                "h": { "el": "Τα δικαιώματά σας", "en": "Your rights" },
+                "p": {
+                  "el": "Έχετε δικαίωμα πρόσβασης, διόρθωσης και διαγραφής των δεδομένων σας, καθώς και υποβολής καταγγελίας στην Αρχή Προστασίας Δεδομένων Προσωπικού Χαρακτήρα. Για οποιοδήποτε αίτημα επικοινωνήστε στο info@example-clinic.gr.",
+                  "en": "You have the right to access, correct and erase your data, and to lodge a complaint with the Hellenic Data Protection Authority. For any request, contact info@example-clinic.gr."
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "slug": "terms",
+      "seo": {
+        "title": {
+          "el": "Όροι χρήσης",
+          "en": "Terms of Use"
+        },
+        "description": {
+          "el": "Όροι χρήσης του ιστότοπου του Ιατρείου Παπαδόπουλος: αποδοχή των όρων, ιατρικό περιεχόμενο, πνευματικά δικαιώματα και σύνδεσμοι τρίτων.",
+          "en": "Terms of use of the Papadopoulos Medical Practice website: acceptance of the terms, medical content, copyright and third-party links."
+        }
+      },
+      "nav": { "label": { "el": "Όροι Χρήσης", "en": "Terms of Use" }, "order": 2, "area": "legal" },
+      "sections": [
+        {
+          "type": "legal",
+          "props": {
+            "title": { "el": "Όροι Χρήσης", "en": "Terms of Use" },
+            "lastUpdated": { "el": "Τελευταία ενημέρωση: Σεπτέμβριος 2026", "en": "Last updated: September 2026" },
+            "sections": [
+              {
+                "h": { "el": "Αποδοχή των όρων", "en": "Acceptance of the terms" },
+                "p": {
+                  "el": "Η χρήση του ιστότοπου προϋποθέτει την αποδοχή των παρόντων όρων. Πρόκειται για ενδεικτικό κείμενο ενός ιστότοπου-παραδείγματος.",
+                  "en": "Using the website means accepting these terms. This is placeholder text of an example website."
+                }
+              },
+              {
+                "h": { "el": "Ιατρικό περιεχόμενο", "en": "Medical content" },
+                "p": {
+                  "el": "Οι πληροφορίες του ιστότοπου έχουν ενημερωτικό χαρακτήρα και δεν υποκαθιστούν την ιατρική εξέταση, διάγνωση ή θεραπεία. Σε επείγουσα περίπτωση καλέστε το 166 ή το 112.",
+                  "en": "The information on the website is for general guidance only and does not replace a medical examination, diagnosis or treatment. In an emergency call 166 or 112."
+                }
+              },
+              {
+                "h": { "el": "Πνευματικά δικαιώματα", "en": "Copyright" },
+                "p": {
+                  "el": "Τα κείμενα και οι εικόνες του ιστότοπου ανήκουν στο ιατρείο και δεν επιτρέπεται η αναπαραγωγή τους χωρίς άδεια.",
+                  "en": "The texts and images of the website belong to the practice and may not be reproduced without permission."
+                }
+              },
+              {
+                "h": { "el": "Σύνδεσμοι τρίτων", "en": "Third-party links" },
+                "p": {
+                  "el": "Ο ιστότοπος παραπέμπει σε εξωτερικές υπηρεσίες, όπως το DoctorAnytime και οι Χάρτες Google. Το ιατρείο δεν ευθύνεται για το περιεχόμενό τους.",
+                  "en": "The website links to external services such as DoctorAnytime and Google Maps. The practice is not responsible for their content."
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "slug": "cookies",
+      "enabled": true,
+      "seo": {
+        "title": { "el": "Πολιτική cookies", "en": "Cookie Policy" },
+        "description": {
+          "el": "Πολιτική cookies του ιστότοπου: τι είναι τα cookies, ποια χρησιμοποιούμε, ο χάρτης Google και πώς τα διαχειρίζεστε.",
+          "en": "Cookie policy of this website: what cookies are, which ones we use, the embedded Google map and how you can manage them."
+        }
+      },
+      "nav": { "label": { "el": "Πολιτική Cookies", "en": "Cookie Policy" }, "order": 3, "area": "legal" },
+      "sections": [
+        {
+          "type": "legal",
+          "props": {
+            "lastUpdated": { "el": "Τελευταία ενημέρωση: Οκτώβριος 2026", "en": "Last updated: October 2026" },
+            "title": { "el": "Πολιτική Cookies", "en": "Cookie Policy" },
+            "sections": [
+              {
+                "h": { "el": "Τι είναι τα cookies", "en": "What cookies are" },
+                "p": {
+                  "el": "Τα cookies είναι μικρά αρχεία κειμένου που αποθηκεύονται στη συσκευή σας κατά την περιήγηση, ώστε ο ιστότοπος να λειτουργεί σωστά.",
+                  "en": "Cookies are small text files stored on your device while browsing, allowing the site to work properly."
+                }
+              },
+              {
+                "h": { "el": "Ποια cookies χρησιμοποιούμε", "en": "Which cookies we use" },
+                "p": {
+                  "el": "Απολύτως απαραίτητα: για βασικές λειτουργίες, όπως η γλώσσα προτίμησης. Στατιστικά (προαιρετικά): ανώνυμα δεδομένα επισκεψιμότητας, μόνο εφόσον ενεργοποιηθούν. Δεν χρησιμοποιούμε cookies διαφήμισης.",
+                  "en": "Strictly necessary: for core features such as your language preference. Analytics (optional): anonymous traffic data, only if enabled. We do not use advertising cookies."
+                }
+              },
+              {
+                "h": { "el": "Χάρτης Google (cookies τρίτων)", "en": "Google map (third-party cookies)" },
+                "p": {
+                  "el": "Οι σελίδες που περιέχουν χάρτη φορτώνουν αυτόματα τον ενσωματωμένο χάρτη Google Maps όταν φτάσετε σε αυτόν. Τότε ο browser σας επικοινωνεί με την Google, της διαβιβάζει τη διεύθυνση IP σας και τεχνικά στοιχεία της σύνδεσης, και η Google ενδέχεται να θέσει ή να διαβάσει δικά της cookies, σύμφωνα με τη δική της πολιτική απορρήτου και cookies.",
+                  "en": "Pages that contain a map load the embedded Google Maps map automatically when you reach it. Your browser then contacts Google, sends it your IP address and technical details of the connection, and Google may set or read its own cookies, under its own privacy and cookie policy."
+                }
+              },
+              {
+                "h": { "el": "Διαχείριση cookies", "en": "Managing cookies" },
+                "p": {
+                  "el": "Μπορείτε να διαγράψετε ή να αποκλείσετε τα cookies από τις ρυθμίσεις του browser σας. Αν αποκλείσετε τα cookies τρίτων, ο χάρτης μπορεί να μη λειτουργεί πλήρως.",
+                  "en": "You can delete or block cookies from your browser settings. If you block third-party cookies, the map may not work fully."
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "forms": [
+    {
+      "id": "contact",
+      "name": { "el": "Φόρμα επικοινωνίας", "en": "Contact form" },
+      "fields": [
+        { "id": "name", "type": "text", "label": { "el": "Ονοματεπώνυμο", "en": "Full name" }, "required": true },
+        { "id": "email", "type": "email", "label": { "el": "Email", "en": "Email" }, "required": true },
+        {
+          "id": "phone",
+          "type": "phone",
+          "label": { "el": "Τηλέφωνο (προαιρετικό)", "en": "Phone (optional)" },
+          "required": false
+        },
+        {
+          "id": "message",
+          "type": "message",
+          "label": { "el": "Μήνυμα", "en": "Message" },
+          "required": true,
+          "placeholder": {
+            "el": "Για ραντεβού ή γενικές ερωτήσεις. Παρακαλούμε μην περιγράφετε ιατρικά συμπτώματα εδώ.",
+            "en": "For appointments or general questions. Please do not describe medical symptoms here."
+          }
+        },
+        {
+          "id": "consent",
+          "type": "checkbox",
+          "label": {
+            "el": "Συναινώ στην επεξεργασία των στοιχείων μου για να απαντηθεί το μήνυμά μου.",
+            "en": "I consent to my details being processed to answer my message."
+          },
+          "required": true
+        }
+      ],
+      "submitLabel": { "el": "Αποστολή", "en": "Send" },
+      "successMessage": {
+        "el": "Το μήνυμά σας εστάλη. Θα απαντήσουμε το συντομότερο.",
+        "en": "Your message was sent. We will reply as soon as possible."
+      }
+    }
+  ]
+}
