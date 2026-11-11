@@ -69,7 +69,7 @@ and e-mail go in only in a form Restoria's import accepts (`src/core/restoria-fo
 `isPhoneNumber` and `EMAIL_PATTERN`): a label is dropped, the first of several numbers is used, and the stored text
 and the other numbers go to `notes`; nothing readable → empty value plus a WARNING. Nameless services are left out.
 `presence` carries every doctor key (null when unknown), so no doctor-example link survives. Restoria stores the
-import as a pipeline record; the site itself is still made with «Νέος πελάτης…».
+import as a pipeline record; the demo site is made from it with «Δημιουργία demo από την εγγραφή» (Restoria `docs/EDITOR-GUIDE.md`, section "Make a demo site from an intake record").
 
 ## Settings
 
