@@ -485,6 +485,9 @@ export function createGoogleAdapter(options: CreateGoogleAdapterOptions): Google
       if (target.manualCapture !== undefined) {
         // A relative date ("2 months ago") counted from today instead of from the day of the capture would be wrong.
         if (!target.capturedAt) throw new Error(`a manual Google capture needs its capturedAt date (${target.profileUrl})`);
+        if (Number.isNaN(Date.parse(target.capturedAt))) {
+          throw new Error(`the capturedAt date of a manual Google capture is not a valid date: ${target.capturedAt} (${target.profileUrl})`);
+        }
         return requireRating(parseGoogleReviews(target.manualCapture, target.profileUrl, target.capturedAt), target.profileUrl);
       }
       return withSourceSession(options.queue, session, async (context) => {

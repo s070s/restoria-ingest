@@ -77,6 +77,10 @@ test("toDoctorContent refuses a reviews scrape without a capture date (no writer
   assert.throws(() => toDoctorContent(doctorFixture(), ratingFixture()), /capture/);
 });
 
+test("toDoctorContent refuses a capture date that is not a date", () => {
+  assert.throws(() => toDoctorContent(doctorFixture(), ratingFixture(), "not-a-date"), /not a valid date/);
+});
+
 test("a scraped record merged over the engine's doctor example overwrites every mapped field, even with null or empty, and keeps only the blocks the mapping does not produce", () => {
   const example = exampleContent();
   const business = doctorFixture();
@@ -119,7 +123,8 @@ test("a scraped record merged over the engine's doctor example overwrites every 
 
   // blocks and props the mapping does not produce stay the example's
   assert.deepEqual(merged.site, example.site);
-  assert.deepEqual(about.body, exampleAbout.body);
+  assert.deepEqual(about.body, { el: "", en: "" }); // the example biography must not stay under the scraped name
+  assert.deepEqual(about.portraitAlt, { el: "", en: "" });
   assert.equal(about.portrait, exampleAbout.portrait);
   assert.equal(practice.medicalSpecialty, null); // the mapping has no specialty enum value; the example's must not stay
 });
@@ -150,6 +155,18 @@ test("the walk for example leftovers does flag a value the mapping did not produ
   const leaky = mergeMappingOverExample(mapping);
   (leaky.contact as JsonObject).mobile = (example.contact as JsonObject).mobile; // the leak to catch
   assert.deepEqual(leftoversInBlocks(leaky, example, blocks), ["contact.mobile"]);
+});
+
+test("no example biography or portrait caption survives in the about-doctor props, and the walk flags one that does", () => {
+  const example = exampleContent();
+  const exampleAbout = sectionProps(example, "about", "about-doctor");
+  const mapping = toDoctorContent(doctorFixture(), ratingFixture(), CAPTURED_AT);
+  const merged = mergeMappingOverExample(mapping);
+  const about = sectionProps(merged, "about", "about-doctor");
+  const leftovers = (props: JsonObject): string[] =>
+    ["body", "portraitAlt"].flatMap((key) => findExampleLeftovers(props[key], exampleAbout[key], undefined, `about.${key}`));
+  assert.deepEqual(leftovers(about), []);
+  assert.deepEqual(leftovers({ ...about, body: exampleAbout.body }), ["about.body.el", "about.body.en"]);
 });
 
 test("the keys the mapping lacks are emptied in the schema's own empty form; the owner-set theme assets stay", () => {

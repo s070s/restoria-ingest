@@ -161,8 +161,11 @@ export function mergeMappingOverExample(
   for (const [block, mapped] of Object.entries(blocks)) {
     merged[block] = mergeMapped(example[block], mapped, block);
   }
-  // Only the title is mapped; the biography and the portrait stay the example's.
+  // The title is mapped, and so is the biography (null: none is scraped). The example's biography and portrait
+  // caption name another doctor, so they are emptied; the portrait file is an owner-set asset and stays.
   const about = sectionProps(merged, "about", "about-doctor");
   about.title = aboutDoctor.title;
+  about.body = aboutDoctor.body ?? emptyLike(about.body, "about.body");
+  about.portraitAlt = emptyLike(about.portraitAlt, "about.portraitAlt");
   return merged;
 }

@@ -358,6 +358,11 @@ test("a nested element with the review's own id does not split the review", () =
   );
 });
 
+test("adapter.scrapeReviews refuses a manual capture whose capture date is not a date", async () => {
+  const adapter = createGoogleAdapter({ queue: new SourceQueue(), profileDir: "unused-profile-dir" });
+  await assert.rejects(adapter.scrapeReviews({ profileUrl: PROFILE_URL, manualCapture: REVIEWS_HTML, capturedAt: "last tuesday" }), /capturedAt.*not a valid date/);
+});
+
 test("adapter.scrapeReviews refuses a manual capture without its capture date, so a relative date is never counted from today", async () => {
   const adapter = createGoogleAdapter({ queue: new SourceQueue(), profileDir: "unused-profile-dir" });
   await assert.rejects(adapter.scrapeReviews({ profileUrl: PROFILE_URL, manualCapture: REVIEWS_HTML }), /capturedAt/);

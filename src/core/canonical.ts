@@ -254,6 +254,9 @@ export function toDoctorContent(
   if (ratingScrape && !capturedAt) {
     throw new Error("toDoctorContent needs the capture date of the reviews scrape (the rating's asOf)");
   }
+  if (ratingScrape && capturedAt && Number.isNaN(Date.parse(capturedAt))) {
+    throw new Error(`toDoctorContent got a capture date that is not a valid date: ${capturedAt}`);
+  }
   // `doctor` is the only vertical today, so `business` is always a doctor. When a second vertical is
   // added, narrow here again (throw on a mismatch) before reading `business.catalog`.
   const core = mapCore(business);
