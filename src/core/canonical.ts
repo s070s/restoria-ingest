@@ -99,7 +99,8 @@ export type PresenceKey =
   | "vrisko"
   | "instagram"
   | "facebook"
-  | "tiktok";
+  | "tiktok"
+  | "linkedin";
 
 /**
  * The merged record for one business, folded from every source that scraped
@@ -181,7 +182,51 @@ export function mapCore(business: CoreMappingInput): MappedContentCore {
   };
 }
 
-export interface DoctorContentMapping extends MappedContentCore {
+/**
+ * One scraped review plus the aggregate it came from — the `RatingScrape` the site repo's
+ * `src/lib/rating-sync.ts` consumes (field for field, `source` is its `FeaturedReview.source`).
+ */
+export interface RatingScrape {
+  average: number;
+  count: number;
+  reviews: {
+    author: string;
+    stars: number;
+    text: string;
+    originalDate: string;
+    sourceUrl: string;
+    /** The platform label a review card prints beside the date ("Google", "DoctorAnytime"). */
+    source: string | null;
+  }[];
+}
+
+/** The doctor mapping's `contact`: the core one plus the social links the site's `Contact.socials` stores. */
+export type DoctorContactMapping = MappedContentCore["contact"] & {
+  socials: Record<"instagram" | "facebook" | "tiktok" | "linkedin", string | null>;
+};
+
+/** `YYYY-MM-DD`, the date part of an ISO 8601 timestamp. */
+const ISO_DATE_LENGTH = 10;
+
+/** The links the site's `Presence` stores; the social ones go to `contact.socials` instead. */
+const PRESENCE_KEYS: readonly PresenceKey[] = ["google", "googleMaps", "doctoranytime", "xrysosOdigos", "vrisko"];
+
+export interface DoctorContentMapping extends Omit<MappedContentCore, "contact"> {
+  contact: DoctorContactMapping;
+  /**
+   * The `rating` block of a content.json: only present when a reviews scrape was given. `asOf` is the capture
+   * date; `featuredReviews` stays empty (the owner picks them) and the scraped reviews go to `candidates`,
+   * as the engine's schema says.
+   */
+  rating: {
+    average: number;
+    count: number;
+    asOf: string;
+    featuredReviews: RatingScrape["reviews"];
+    candidates: RatingScrape["reviews"];
+  } | null;
+  /** The props the `about-doctor` section can take from a scrape; `body` stays null (no source scrapes a biography). */
+  aboutDoctor: { title: Localized; body: Localized | null };
   practice: {
     doctorName: Localized;
     specialty: Localized;
@@ -197,13 +242,53 @@ export interface DoctorContentMapping extends MappedContentCore {
 /**
  * Map a doctor `CanonicalBusiness` into the `identity`/`contact`/
  * `presence`/`practice` blocks of a `content.json` (plan 17, the site
- * repo's `DoctorPractice`).
+ * repo's `DoctorPractice`), plus `contact.socials`, the about-doctor title
+ * and — when a Google reviews scrape is given — the `rating` block. `capturedAt` (ISO 8601) is when that scrape
+ * was made: its date part becomes the rating's `asOf`, which no writer may invent, so a scrape without it throws.
  */
-export function toDoctorContent(business: CanonicalBusiness): DoctorContentMapping {
+export function toDoctorContent(
+  business: CanonicalBusiness,
+  ratingScrape: RatingScrape | null = null,
+  capturedAt: string | null = null,
+): DoctorContentMapping {
+  if (ratingScrape && !capturedAt) {
+    throw new Error("toDoctorContent needs the capture date of the reviews scrape (the rating's asOf)");
+  }
+  if (ratingScrape && capturedAt && Number.isNaN(Date.parse(capturedAt))) {
+    throw new Error(`toDoctorContent got a capture date that is not a valid date: ${capturedAt}`);
+  }
   // `doctor` is the only vertical today, so `business` is always a doctor. When a second vertical is
   // added, narrow here again (throw on a mismatch) before reading `business.catalog`.
+  const core = mapCore(business);
+  const presence: Partial<Record<PresenceKey, string>> = {};
+  for (const key of PRESENCE_KEYS) {
+    const url = business.presence[key];
+    if (url) presence[key] = url;
+  }
   return {
-    ...mapCore(business),
+    ...core,
+    presence,
+    contact: {
+      ...core.contact,
+      socials: {
+        instagram: business.presence.instagram ?? null,
+        facebook: business.presence.facebook ?? null,
+        tiktok: business.presence.tiktok ?? null,
+        linkedin: business.presence.linkedin ?? null,
+      },
+    },
+    rating:
+      ratingScrape && capturedAt
+        ? {
+            average: ratingScrape.average,
+            count: ratingScrape.count,
+            asOf: capturedAt.slice(0, ISO_DATE_LENGTH),
+            featuredReviews: [],
+            // The scrape is Google's, so a review that names no platform is still a Google one.
+            candidates: ratingScrape.reviews.map((review) => ({ ...review, source: review.source ?? "Google" })),
+          }
+        : null,
+    aboutDoctor: { title: business.catalog.doctorName, body: null },
     practice: {
       doctorName: business.catalog.doctorName,
       specialty: business.catalog.specialty,

@@ -17,7 +17,8 @@ clinic and pharmacy can be added later. Node 24 (as Restoria).
 
 ```
 src/
-  adapters/            # one per source, same interface
+  adapters/            # one per source, same interface; google.ts also has scrapeReviews(target): rating + reviews,
+                       #   from a hand-made capture first (no browser), a guarded live visit only without one
   core/
     SourceAdapter.ts   # discover(area,vertical) / scrape(target) / detectWebsite(target)
     canonical.ts       # CanonicalBusiness (+ vertical-tagged catalog + content.json mapping)
