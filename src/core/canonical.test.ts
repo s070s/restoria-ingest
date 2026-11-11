@@ -1,58 +1,22 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { DEFAULT_VERTICAL, isVertical, toDoctorContent } from "./canonical.js";
-import type { CanonicalBusiness, DoctorContentMapping } from "./canonical.js";
+import { doctorFixture, exampleContent, FIXTURE_DOCTOR_NAME, mergeMappingOverExample, ratingFixture, sectionProps } from "./_test-helpers.js";
+import type { JsonObject } from "./_test-helpers.js";
 
-export function doctorFixture(): CanonicalBusiness {
-  return {
-    vertical: "doctor",
-    placeId: null,
-    name: "Δρ. Ιωάννης Παπαδόπουλος",
-    nameNorm: "dr ioannis papadopoulos",
-    area: "Νέος Κόσμος",
-    city: "Αθήνα",
-    coords: null,
-    phone: { value: "+302100000099", provenance: { source: "doctoranytime", scrapedAt: "2026-09-07T00:00:00Z" } },
-    email: null,
-    address: null,
-    websiteVerdict: "MAYBE",
-    websiteUrl: null,
-    qualityScore: 0.5,
-    presence: {
-      doctoranytime: "https://www.doctoranytime.gr/d/Ourologos/papadopoulos",
-      google: "https://www.google.com/search?q=papadopoulos+urologist",
-      googleMaps: "https://www.google.com/maps/place/papadopoulos/@37.99,23.73,17z",
-      xrysosOdigos: "https://www.xo.gr/profile/profile-999/el/",
-      vrisko: "https://www.vrisko.gr/advdetails/xyz",
-      instagram: "https://www.instagram.com/papadopoulos_urology",
-      linkedin: "https://www.linkedin.com/in/papadopoulos-urology",
-    },
-    firstSeenAt: "2026-08-01T00:00:00Z",
-    lastSeenAt: "2026-09-07T00:00:00Z",
-    catalog: {
-      doctorName: { el: "Δρ. Ιωάννης Παπαδόπουλος", en: "" },
-      specialty: { el: "Ουρολόγος", en: "" },
-      credentials: [{ title: { el: "Διδάκτωρ", en: "" }, year: 2010, institution: "ΕΚΠΑ" }],
-      services: [
-        { slug: "consultation", name: { el: "Συμβουλή", en: "" }, description: { el: "", en: "" }, duration: 20, icon: null, source: "doctoranytime", scrapedAt: "2026-09-07T00:00:00Z" },
-      ],
-      insurance: ["ΕΟΠΥΥ"],
-      languages: ["el", "en"],
-    },
-  };
-}
+/** The moment the reviews were captured; the rating's `asOf` is its date part. */
+const CAPTURED_AT = "2026-09-07T10:30:00.000Z";
 
 test("toDoctorContent maps identity/contact/presence/practice into content.json shape", () => {
   const mapped = toDoctorContent(doctorFixture());
-  assert.equal(mapped.identity.name.el, "Δρ. Ιωάννης Παπαδόπουλος");
+  assert.equal(mapped.identity.name.el, FIXTURE_DOCTOR_NAME);
   assert.equal(mapped.contact.phone, "+302100000099");
   assert.equal(mapped.contact.address.full, ""); // no address was scraped in this fixture
   assert.deepEqual(
     Object.keys(mapped.presence).sort(),
     ["doctoranytime", "google", "googleMaps", "vrisko", "xrysosOdigos"],
   );
-  assert.equal(mapped.practice.doctorName.el, "Δρ. Ιωάννης Παπαδόπουλος");
+  assert.equal(mapped.practice.doctorName.el, FIXTURE_DOCTOR_NAME);
   assert.equal(mapped.practice.specialty.el, "Ουρολόγος");
   assert.equal(mapped.practice.credentials.length, 1);
   assert.equal(mapped.practice.services.length, 1);
@@ -87,82 +51,21 @@ test("isVertical accepts only supported verticals and the default is doctor", ()
 
 // --- merge over the engine's doctor example (plan 17 / RS-p17-10) ---
 
-/** Same shape as `doctor.content.json`; read as plain JSON so this repo imports nothing from the engine. */
-type JsonObject = { [key: string]: unknown };
-
-/** A copy of the engine's doctor example (`../Restoria/content/examples/doctor.content.json`). */
-function exampleContent(): JsonObject {
-  return JSON.parse(readFileSync(new URL("./fixtures/doctor.content.json", import.meta.url), "utf8")) as JsonObject;
-}
-
-function isPlainObject(value: unknown): value is JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** What a scrape did not find: null, an empty text, or an empty list. It never overwrites the base. */
-function isNotFound(value: unknown): boolean {
-  return value === null || value === undefined || value === "" || (Array.isArray(value) && value.length === 0);
-}
-
-/** Lays the found values of `found` over `base`, key by key; whatever was not found keeps the base value. */
-function mergeFound(base: unknown, found: unknown): unknown {
-  if (isNotFound(found)) return base;
-  if (!isPlainObject(found) || !isPlainObject(base)) return found;
-  const merged: JsonObject = { ...base };
-  for (const [key, value] of Object.entries(found)) {
-    merged[key] = mergeFound(base[key], value);
-  }
-  return merged;
-}
-
-/** Finds the props of the first `type` section on the page with this `slug`. */
-function sectionProps(content: JsonObject, slug: string, type: string): JsonObject {
-  const pages = content.pages as JsonObject[];
-  const page = pages.find((candidate) => candidate.slug === slug);
-  const section = (page?.sections as JsonObject[]).find((candidate) => candidate.type === type);
-  return section?.props as JsonObject;
-}
-
-/** The mapping laid over a copy of the example: the way a scraped record fills a new site's content. */
-export function mergeMappingOverExample(
-  mapping: DoctorContentMapping,
-  example: JsonObject = exampleContent(),
-): JsonObject {
-  const { aboutDoctor, ...blocks } = mapping;
-  const merged = mergeFound(example, blocks) as JsonObject;
-  const about = sectionProps(merged, "about", "about-doctor");
-  Object.assign(about, mergeFound(about, aboutDoctor));
-  return merged;
-}
-
-export function ratingFixture() {
-  return {
-    average: 4.7,
-    count: 31,
-    reviews: [
-      {
-        author: "Ελένη Μ.",
-        stars: 5,
-        text: "Εξαιρετικός γιατρός.",
-        originalDate: "πριν από 2 μήνες",
-        sourceUrl: "https://www.google.com/maps/reviews/data=!4m8!14m7!1m6",
-        source: "Google",
-      },
-    ],
-  };
-}
-
-test("toDoctorContent adds the LinkedIn link, the reviews with their source and the about-doctor title", () => {
+test("toDoctorContent adds the LinkedIn link, the capture date, the reviews as candidates and the about-doctor title", () => {
   const business = doctorFixture();
-  const mapped = toDoctorContent(business, ratingFixture());
+  const mapped = toDoctorContent(business, ratingFixture(), CAPTURED_AT);
   assert.equal(mapped.contact.socials.linkedin, business.presence.linkedin);
   assert.equal(mapped.contact.socials.instagram, business.presence.instagram);
   assert.equal(mapped.contact.socials.facebook, null);
   assert.equal(mapped.contact.socials.tiktok, null);
   assert.equal(mapped.rating?.average, 4.7);
   assert.equal(mapped.rating?.count, 31);
-  assert.equal(mapped.rating?.featuredReviews[0].source, "Google");
-  assert.deepEqual(mapped.aboutDoctor.title, { el: "Δρ. Ιωάννης Παπαδόπουλος", en: "" });
+  assert.equal(mapped.rating?.asOf, "2026-09-07");
+  assert.deepEqual(mapped.rating?.featuredReviews, []); // the owner chooses these; a scrape never writes them
+  assert.equal(mapped.rating?.candidates.length, 1);
+  assert.equal(mapped.rating?.candidates[0].source, "Google");
+  assert.equal(mapped.rating?.candidates[0].author, "Ελένη Μ.");
+  assert.deepEqual(mapped.aboutDoctor.title, { el: FIXTURE_DOCTOR_NAME, en: "" });
   assert.equal(mapped.aboutDoctor.body, null); // no source scrapes a biography text
 });
 
@@ -170,10 +73,14 @@ test("toDoctorContent without a reviews scrape leaves the rating out", () => {
   assert.equal(toDoctorContent(doctorFixture()).rating, null);
 });
 
-test("a scraped record merged over the engine's doctor example keeps every link found and leaves the rest unchanged", () => {
+test("toDoctorContent refuses a reviews scrape without a capture date (no writer may invent asOf)", () => {
+  assert.throws(() => toDoctorContent(doctorFixture(), ratingFixture()), /capture/);
+});
+
+test("a scraped record merged over the engine's doctor example overwrites every mapped field, even with null or empty, and keeps only the blocks the mapping does not produce", () => {
   const example = exampleContent();
   const business = doctorFixture();
-  const merged = mergeMappingOverExample(toDoctorContent(business, ratingFixture()));
+  const merged = mergeMappingOverExample(toDoctorContent(business, ratingFixture(), CAPTURED_AT));
 
   // every presence link found is kept (the social ones live in `contact.socials`, below)
   const presenceKeys = ["doctoranytime", "google", "googleMaps", "vrisko", "xrysosOdigos"] as const;
@@ -185,31 +92,55 @@ test("a scraped record merged over the engine's doctor example keeps every link 
   assert.equal(socials.linkedin, business.presence.linkedin);
   assert.equal(socials.instagram, business.presence.instagram);
 
-  // fields the scrape did not find stay as the example has them
-  const exampleContact = example.contact as JsonObject;
-  const exampleSocials = exampleContact.socials as JsonObject;
-  assert.equal(socials.facebook, exampleSocials.facebook);
-  assert.equal(socials.tiktok, exampleSocials.tiktok);
-  assert.equal((contact.address as JsonObject).street, (exampleContact.address as JsonObject).street);
-  assert.deepEqual(contact.coords, exampleContact.coords);
-  assert.equal(contact.email, exampleContact.email);
+  // what the scrape did not find is null or empty, not the example's placeholder
+  assert.equal(socials.facebook, null);
+  assert.equal(socials.tiktok, null);
+  assert.equal(contact.email, null);
+  assert.equal((contact.address as JsonObject).street, "");
+  assert.equal((contact.address as JsonObject).full, "");
+  assert.equal(contact.coords, null);
   const practice = merged.practice as JsonObject;
-  const examplePractice = example.practice as JsonObject;
-  assert.deepEqual(practice.expertise, examplePractice.expertise);
-  assert.equal(practice.medicalSpecialty, examplePractice.medicalSpecialty);
+  assert.deepEqual(practice.expertise, []);
+  assert.equal(practice.registrationNo, null);
+  assert.equal((practice.doctorName as JsonObject).el, FIXTURE_DOCTOR_NAME);
+  assert.equal((practice.doctorName as JsonObject).en, "");
 
-  // what the scrape did find is written, in the English half only where it found one
+  // what the scrape did find is written
   assert.equal(contact.phone, "+302100000099");
   const rating = merged.rating as JsonObject;
-  const featured = rating.featuredReviews as JsonObject[];
-  assert.equal(featured.length, 1);
-  assert.equal(featured[0].source, "Google");
-  assert.equal(rating.asOf, (example.rating as JsonObject).asOf);
+  assert.equal(rating.asOf, "2026-09-07");
+  assert.deepEqual(rating.featuredReviews, []);
+  assert.equal((rating.candidates as JsonObject[]).length, 1);
+  assert.equal((rating.candidates as JsonObject[])[0].source, "Google");
 
   const about = sectionProps(merged, "about", "about-doctor");
   const exampleAbout = sectionProps(example, "about", "about-doctor");
-  assert.equal((about.title as JsonObject).el, "Δρ. Ιωάννης Παπαδόπουλος");
-  assert.equal((about.title as JsonObject).en, (exampleAbout.title as JsonObject).en);
+  assert.deepEqual(about.title, { el: FIXTURE_DOCTOR_NAME, en: "" });
+
+  // blocks and props the mapping does not produce stay the example's
+  assert.deepEqual(merged.site, example.site);
   assert.deepEqual(about.body, exampleAbout.body);
   assert.equal(about.portrait, exampleAbout.portrait);
+  assert.equal(practice.medicalSpecialty, (example.practice as JsonObject).medicalSpecialty);
+});
+
+test("no example placeholder survives in the mapped blocks of the merged document", () => {
+  const merged = mergeMappingOverExample(toDoctorContent(doctorFixture(), ratingFixture(), CAPTURED_AT));
+  // The example's own pages may still name its doctor; the mapped blocks must not.
+  const mappedBlocks = JSON.stringify([merged.identity, merged.contact, merged.presence, merged.rating, merged.practice]);
+  const placeholders = ["facebook.com/example.clinic", "info@example-clinic.gr", "Λεωφόρος Συγγρού 100", "2026-08-31", "Dr. Ioannis Papadopoulos"];
+  for (const placeholder of placeholders) {
+    assert.ok(!mappedBlocks.includes(placeholder), `${placeholder} survived`);
+  }
+});
+
+test("a scrape with no reviews leaves no example review behind, and no scrape at all clears the example's rating", () => {
+  const noReviews = { ...ratingFixture(), reviews: [] };
+  const merged = mergeMappingOverExample(toDoctorContent(doctorFixture(), noReviews, CAPTURED_AT));
+  const rating = merged.rating as JsonObject;
+  assert.deepEqual(rating.candidates, []);
+  assert.deepEqual(rating.featuredReviews, []);
+
+  const withoutScrape = mergeMappingOverExample(toDoctorContent(doctorFixture()));
+  assert.equal(withoutScrape.rating, null);
 });

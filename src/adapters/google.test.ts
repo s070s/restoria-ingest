@@ -50,6 +50,9 @@ test("a website field that is itself a directory-profile link classifies as NONE
 
 const PROFILE_URL = "https://www.google.com/maps/place/Foo/@37.937654,23.756325,17z/data=xyz";
 
+/** The capture moment of the review tests; a relative review date is computed from it in UTC. */
+const CAPTURED_AT = "2026-09-07T10:30:00.000Z";
+
 // An invented but Google-shaped reviews panel (the `d4r55`/`rsqaWe`/`wiI7pd` class names and the
 // `data-review-id` attribute are the long-documented ones; re-verify against a real capture, see google.ts).
 const REVIEWS_HTML = `
@@ -88,7 +91,7 @@ const REVIEWS_JSON = JSON.stringify({
 });
 
 test("parseGoogleReviews reads the average, the count and every review of a captured panel", () => {
-  const scrape = parseGoogleReviews(REVIEWS_HTML, PROFILE_URL);
+  const scrape = parseGoogleReviews(REVIEWS_HTML, PROFILE_URL, CAPTURED_AT);
   assert.ok(scrape);
   assert.equal(scrape.average, 4.7);
   assert.equal(scrape.count, 1234);
@@ -97,16 +100,16 @@ test("parseGoogleReviews reads the average, the count and every review of a capt
       author: "Ελένη Μ.",
       stars: 5,
       text: "Εξαιρετικός γιατρός & πολύ ευγενικός.",
-      originalDate: "πριν από 2 μήνες",
+      originalDate: "07/2026", // "πριν από 2 μήνες" counted from CAPTURED_AT
       sourceUrl: "https://www.google.com/maps/reviews/data=!4m8!1m1",
       source: "Google",
     },
-    { author: "Nick P.", stars: 4, text: "Quick appointment.", originalDate: "3 weeks ago", sourceUrl: PROFILE_URL, source: "Google" },
+    { author: "Nick P.", stars: 4, text: "Quick appointment.", originalDate: "08/2026", sourceUrl: PROFILE_URL, source: "Google" },
   ]);
 });
 
 test("parseGoogleReviews reads a hand-made JSON capture and drops reviews the engine would refuse", () => {
-  const scrape = parseGoogleReviews(REVIEWS_JSON, PROFILE_URL);
+  const scrape = parseGoogleReviews(REVIEWS_JSON, PROFILE_URL, CAPTURED_AT);
   assert.ok(scrape);
   assert.equal(scrape.average, 4.5);
   assert.equal(scrape.count, 12);
@@ -120,14 +123,14 @@ test("parseGoogleReviews reads a hand-made JSON capture and drops reviews the en
 });
 
 test("parseGoogleReviews returns null when the capture has no rating (a consent wall, an empty page, broken JSON)", () => {
-  assert.equal(parseGoogleReviews("<div>Before you continue to Google</div>", PROFILE_URL), null);
-  assert.equal(parseGoogleReviews("", PROFILE_URL), null);
-  assert.equal(parseGoogleReviews("{ not json", PROFILE_URL), null);
-  assert.equal(parseGoogleReviews(JSON.stringify({ average: 9, count: 3, reviews: [] }), PROFILE_URL), null);
+  assert.equal(parseGoogleReviews("<div>Before you continue to Google</div>", PROFILE_URL, CAPTURED_AT), null);
+  assert.equal(parseGoogleReviews("", PROFILE_URL, CAPTURED_AT), null);
+  assert.equal(parseGoogleReviews("{ not json", PROFILE_URL, CAPTURED_AT), null);
+  assert.equal(parseGoogleReviews(JSON.stringify({ average: 9, count: 3, reviews: [] }), PROFILE_URL, CAPTURED_AT), null);
 });
 
 test("parseGoogleReviews keeps an aggregate with no review cards", () => {
-  const scrape = parseGoogleReviews('<div class="fontDisplayLarge">4,9</div><span>87 reviews</span>', PROFILE_URL);
+  const scrape = parseGoogleReviews('<div class="fontDisplayLarge">4,9</div><span>87 reviews</span>', PROFILE_URL, CAPTURED_AT);
   assert.deepEqual(scrape, { average: 4.9, count: 87, reviews: [] });
 });
 
@@ -195,4 +198,105 @@ test("adapter.scrapeReviews without a capture refuses to go live while the circu
 test("adapter.scrapeReviews throws when a manual capture holds no rating", async () => {
   const adapter = createGoogleAdapter({ queue: new SourceQueue(), profileDir: "unused-profile-dir" });
   await assert.rejects(adapter.scrapeReviews({ profileUrl: PROFILE_URL, manualCapture: "<div>nothing</div>" }), /no rating/);
+});
+
+// --- review dates, adversarial input, nested text (review findings) ---
+
+function reviewDateOf(originalDate: string, capturedAt: string = CAPTURED_AT): string | undefined {
+  const json = JSON.stringify({
+    average: 4.5,
+    count: 1,
+    reviews: [{ author: "A", stars: 5, text: "Fine.", originalDate }],
+  });
+  return parseGoogleReviews(json, PROFILE_URL, capturedAt)?.reviews[0]?.originalDate;
+}
+
+test("a relative review date becomes MM/YYYY from the capture date (UTC), in English and Greek", () => {
+  const cases: [string, string][] = [
+    ["2 months ago", "07/2026"],
+    ["a month ago", "08/2026"],
+    ["3 weeks ago", "08/2026"],
+    ["a week ago", "08/2026"],
+    ["5 days ago", "09/2026"],
+    ["7 days ago", "08/2026"],
+    ["a year ago", "09/2025"],
+    ["2 years ago", "09/2024"],
+    ["πριν από 2 μήνες", "07/2026"],
+    ["πριν από έναν μήνα", "08/2026"],
+    ["πριν από 1 εβδομάδα", "08/2026"],
+    ["πριν από 3 εβδομάδες", "08/2026"],
+    ["πριν από μία εβδομάδα", "08/2026"],
+    ["πριν από 4 ημέρες", "09/2026"],
+    ["πριν από 8 ημέρες", "08/2026"],
+    ["πριν από ένα χρόνο", "09/2025"],
+    ["πριν από 3 χρόνια", "09/2023"],
+  ];
+  for (const [phrase, expected] of cases) {
+    assert.equal(reviewDateOf(phrase), expected, phrase);
+  }
+});
+
+test("relative review dates cross month and year boundaries correctly", () => {
+  assert.equal(reviewDateOf("a day ago", "2026-03-01T00:30:00.000Z"), "02/2026");
+  assert.equal(reviewDateOf("a month ago", "2026-03-31T23:59:00.000Z"), "02/2026");
+  assert.equal(reviewDateOf("πριν από 2 μήνες", "2026-01-15T12:00:00.000Z"), "11/2025");
+  assert.equal(reviewDateOf("3 weeks ago", "2026-01-10T12:00:00.000Z"), "12/2025");
+  assert.equal(reviewDateOf("a year ago", "2024-02-29T12:00:00.000Z"), "02/2023");
+});
+
+test("an absolute review date stays unchanged and an unknown one becomes empty", () => {
+  assert.equal(reviewDateOf("12/08/2026"), "12/08/2026");
+  assert.equal(reviewDateOf("08/2026"), "08/2026");
+  assert.equal(reviewDateOf("2026-08-12"), "2026-08-12");
+  assert.equal(reviewDateOf("last Tuesday-ish"), "");
+  assert.equal(reviewDateOf(""), "");
+});
+
+test("a page with a huge run of unfinished tags parses in under 200 ms", () => {
+  const head = '<div class="fontDisplayLarge">4,7</div><span>9 reviews</span>';
+  const adversarialPages = [
+    `${head}${"<a".repeat(500_000)}`,
+    `${head}${"data-review-id=".repeat(65_000)}`,
+    `${head}${"<a data-review-id=".repeat(55_000)}`,
+  ];
+  for (const page of adversarialPages) {
+    const started = performance.now();
+    parseGoogleReviews(page, PROFILE_URL, CAPTURED_AT);
+    const elapsed = performance.now() - started;
+    assert.ok(elapsed < 200, `took ${Math.round(elapsed)} ms`);
+  }
+});
+
+test("parseGoogleReviews never throws for a JSON capture, whatever the reviews hold", () => {
+  const reviewLists = ["[null]", '[1,"x",[],null]', '"nope"', "null"];
+  for (const reviews of reviewLists) {
+    const json = `{"average":4.5,"count":2,"reviews":${reviews}}`;
+    assert.deepEqual(parseGoogleReviews(json, PROFILE_URL, CAPTURED_AT), { average: 4.5, count: 2, reviews: [] }, json);
+  }
+  for (const json of ["null", "[]", "5", '"text"']) {
+    assert.doesNotThrow(() => parseGoogleReviews(json, PROFILE_URL, CAPTURED_AT), json);
+  }
+});
+
+test("a review text with nested tags is read to its matching closing tag", () => {
+  const html = `
+    <div class="fontDisplayLarge">4,7</div><span>9 reviews</span>
+    <div data-review-id="n1">
+      <div class="d4r55">Nested N.</div>
+      <span role="img" aria-label="5 stars"></span>
+      <span class="rsqaWe">a month ago</span>
+      <span class="wiI7pd">foo <span>bar</span> baz <b>bold</b> &amp; <span>more <span>deep</span></span> end</span>
+    </div>`;
+  const scrape = parseGoogleReviews(html, PROFILE_URL, CAPTURED_AT);
+  assert.equal(scrape?.reviews[0]?.text, "foo bar baz bold & more deep end");
+  assert.equal(scrape?.reviews[0]?.originalDate, "08/2026");
+});
+
+test("adapter.scrapeReviews dates relative reviews from the capture date of the target", async () => {
+  const adapter = createGoogleAdapter({ queue: new SourceQueue(), profileDir: "unused-profile-dir" });
+  const scrape = await adapter.scrapeReviews({ profileUrl: PROFILE_URL, manualCapture: REVIEWS_HTML, capturedAt: "2026-01-15T12:00:00.000Z" });
+  assert.deepEqual(
+    scrape.reviews.map((review) => review.originalDate),
+    ["11/2025", "12/2025"],
+  );
 });

@@ -90,18 +90,42 @@ const MAX_STARS = 5;
  * What `scrapeReviews` needs. `manualCapture` is the page's HTML saved by hand from a real, consented
  * browser session — or a small JSON file `{ average, count, reviews: [{ author, stars, text, originalDate,
  * sourceUrl? }] }` typed from it. It is the PRIMARY path (see the docblock at the top of this file); only a
- * target without one is visited live.
+ * target without one is visited live. `capturedAt` (ISO 8601) is when the capture was made: Google prints
+ * "2 months ago", which only means something counted from that moment; it defaults to now.
  */
 export interface GoogleReviewsTarget {
   profileUrl: string;
   manualCapture?: string;
+  capturedAt?: string;
 }
 
 /** The long-documented class names of Google's reviews panel; re-verify against a real capture. */
 const REVIEW_CLASS = { author: "d4r55", date: "rsqaWe", text: "wiI7pd", average: "fontDisplayLarge" } as const;
 
-/** One review card starts at its `data-review-id` attribute. */
-const REVIEW_CARD_SPLIT = /(?=<[a-z]+[^>]*\sdata-review-id=)/;
+const REVIEW_CARD_MARKER = "data-review-id=";
+
+/**
+ * Splits a page into its head (everything before the first review card) and one chunk per card. A card starts
+ * at the `<tag` that holds a `data-review-id=` attribute. Found with `indexOf` and one backward walk per
+ * marker, never past the previous card, so the work stays linear on a page of unfinished tags (a regex
+ * lookahead for this was quadratic).
+ */
+function splitReviewCards(html: string): { head: string; cards: string[] } {
+  const cardStarts: number[] = [];
+  let searchFrom = 0;
+  for (let marker = html.indexOf(REVIEW_CARD_MARKER); marker !== -1; marker = html.indexOf(REVIEW_CARD_MARKER, searchFrom)) {
+    // Each walk stops at the previous card and the previous marker, so the walks together cover the page once.
+    const earliestStart = Math.max((cardStarts.at(-1) ?? -1) + 1, searchFrom);
+    searchFrom = marker + REVIEW_CARD_MARKER.length;
+    let tagStart = marker - 1;
+    while (tagStart >= earliestStart && html[tagStart] !== "<" && html[tagStart] !== ">") tagStart--;
+    const isAttributeOfATag = tagStart >= earliestStart && html[tagStart] === "<" && /[a-z]/i.test(html[tagStart + 1] ?? "") && /\s/.test(html[marker - 1] ?? "");
+    if (isAttributeOfATag) cardStarts.push(tagStart);
+  }
+  const head = html.slice(0, cardStarts[0] ?? html.length);
+  const cards = cardStarts.map((start, index) => html.slice(start, cardStarts[index + 1] ?? html.length));
+  return { head, cards };
+}
 
 function decodeEntities(value: string): string {
   return value
@@ -117,10 +141,114 @@ function htmlToText(fragment: string): string {
   return decodeEntities(fragment.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
 }
 
-/** The text of the first element carrying `className`, or "" when there is none. */
+/**
+ * The text of the first element carrying `className`, or "" when there is none or it never closes. The element
+ * ends at its own matching closing tag: a nested tag of the same name (a `<span>` inside the review's `<span>`)
+ * opens one more level instead of ending the text early.
+ */
 function textOfClass(html: string, className: string): string {
-  const match = new RegExp(`class="[^"]*\\b${className}\\b[^"]*"[^>]*>([\\s\\S]*?)</(?:div|span)>`).exec(html);
-  return match ? htmlToText(match[1]) : "";
+  const classMatch = new RegExp(`class="[^"]*\\b${className}\\b[^"]*"`).exec(html);
+  if (!classMatch) return "";
+  const tagStart = html.lastIndexOf("<", classMatch.index);
+  const tagEnd = html.indexOf(">", classMatch.index);
+  const tagName = /^<([a-z][a-z0-9]*)/i.exec(html.slice(tagStart, tagStart + 20))?.[1].toLowerCase();
+  if (tagStart === -1 || tagEnd === -1 || !tagName) return "";
+
+  const anyTag = /<(\/?)([a-z][a-z0-9]*)\b[^>]*>/gi;
+  anyTag.lastIndex = tagEnd + 1;
+  let depth = 1;
+  for (let tag = anyTag.exec(html); tag !== null; tag = anyTag.exec(html)) {
+    if (tag[2].toLowerCase() !== tagName) continue;
+    const isSelfClosing = tag[0].endsWith("/>");
+    if (tag[1] === "/") depth--;
+    else if (!isSelfClosing) depth++;
+    if (depth === 0) return htmlToText(html.slice(tagEnd + 1, tag.index));
+  }
+  return "";
+}
+
+const DAY_IN_MS = 24 * 60 * 60 * 1000;
+const DAYS_PER_WEEK = 7;
+const MONTHS_PER_YEAR = 12;
+
+type RelativeUnit = "day" | "week" | "month" | "year";
+
+const ENGLISH_UNITS: Record<string, RelativeUnit> = { day: "day", week: "week", month: "month", year: "year" };
+
+/** Greek unit words by their accent-free stem: ημέρα/μέρες, εβδομάδα, μήνας, χρόνος/χρόνια, έτος/έτη. */
+const GREEK_UNIT_STEMS: [RegExp, RelativeUnit][] = [
+  [/^(ημερ|μερ)/, "day"],
+  [/^εβδομαδ/, "week"],
+  [/^μην/, "month"],
+  [/^(χρον|ετος$|ετη$)/, "year"],
+];
+
+/** "one" in the forms Google prints ("a month ago", "πριν από έναν μήνα", "μία εβδομάδα"), accents removed. */
+const ONE_WORDS = new Set(["a", "an", "one", "εναν", "ενα", "μια", "μιαν"]);
+
+function withoutAccents(text: string): string {
+  return text.normalize("NFD").replace(/[̀-ͯ]/g, "");
+}
+
+function relativeAmount(word: string): number | null {
+  if (/^\d+$/.test(word)) return Number.parseInt(word, 10);
+  return ONE_WORDS.has(word) ? 1 : null;
+}
+
+/** `{ amount, unit }` of "2 months ago" / "πριν από 2 μήνες", or null for any other text. */
+function parseRelativeDate(text: string): { amount: number; unit: RelativeUnit } | null {
+  const phrase = withoutAccents(text).toLowerCase().replace(/\s+/g, " ").trim();
+  const english = /^(\S+) (day|week|month|year)s? ago$/.exec(phrase);
+  if (english) {
+    const amount = relativeAmount(english[1]);
+    return amount === null ? null : { amount, unit: ENGLISH_UNITS[english[2]] };
+  }
+  const greek = /^πριν απο (\S+) (\S+)$/.exec(phrase);
+  if (!greek) return null;
+  const amount = relativeAmount(greek[1]);
+  const unit = GREEK_UNIT_STEMS.find(([stem]) => stem.test(greek[2]))?.[1];
+  return amount === null || !unit ? null : { amount, unit };
+}
+
+/** `MM/YYYY` of the moment `amount` units before `capturedAt`, in UTC; null when `capturedAt` is not a date. */
+function monthYearBefore(capturedAt: string, amount: number, unit: RelativeUnit): string | null {
+  const captured = new Date(capturedAt);
+  if (Number.isNaN(captured.getTime())) return null;
+  let year = captured.getUTCFullYear();
+  let monthIndex = captured.getUTCMonth();
+  if (unit === "day" || unit === "week") {
+    const days = unit === "week" ? amount * DAYS_PER_WEEK : amount;
+    const then = new Date(captured.getTime() - days * DAY_IN_MS);
+    year = then.getUTCFullYear();
+    monthIndex = then.getUTCMonth();
+  } else {
+    // Whole months only, so a 31st never overflows into the wrong month.
+    const months = unit === "year" ? amount * MONTHS_PER_YEAR : amount;
+    const monthCount = year * MONTHS_PER_YEAR + monthIndex - months;
+    year = Math.floor(monthCount / MONTHS_PER_YEAR);
+    monthIndex = monthCount - year * MONTHS_PER_YEAR;
+  }
+  return `${String(monthIndex + 1).padStart(2, "0")}/${year}`;
+}
+
+/** A date a person typed or Google printed in full: `12/08/2026`, `08/2026` or `2026-08-12`. */
+const ABSOLUTE_DATE = /^(?:(?:\d{1,2}\/)?\d{1,2}\/\d{4}|\d{4}-\d{2}(?:-\d{2})?)$/;
+
+/**
+ * A review's date as a fixed text. Google's relative phrases ("πριν από 2 μήνες", "3 weeks ago") go stale the
+ * day after the capture and would break the engine's duplicate key (author + date + text), so they become
+ * `MM/YYYY` counted from `capturedAt` in UTC. An absolute date stays as it is; any other text becomes ""
+ * (the engine's "no date").
+ */
+function toFixedReviewDate(originalDate: string, capturedAt: string): string {
+  const text = originalDate.trim();
+  if (ABSOLUTE_DATE.test(text)) return text;
+  const relative = parseRelativeDate(text);
+  return (relative && monthYearBefore(capturedAt, relative.amount, relative.unit)) || "";
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** A rating figure in Google's Greek (`4,7`) or English (`4.7`) notation, or null. */
@@ -139,6 +267,7 @@ function parseCount(figure: string | undefined): number | null {
 function toReview(
   raw: { author: string; stars: number | null; text: string; originalDate: string; sourceUrl: string },
   profileUrl: string,
+  capturedAt: string,
 ): RatingScrape["reviews"][number] | null {
   const { author, stars, text } = raw;
   if (!author || !text || stars === null || !(stars >= 1 && stars <= MAX_STARS)) return null;
@@ -146,13 +275,13 @@ function toReview(
     author,
     stars,
     text,
-    originalDate: raw.originalDate,
+    originalDate: toFixedReviewDate(raw.originalDate, capturedAt),
     sourceUrl: raw.sourceUrl || profileUrl,
     source: REVIEW_SOURCE_LABEL,
   };
 }
 
-function parseReviewCard(card: string, profileUrl: string): RatingScrape["reviews"][number] | null {
+function parseReviewCard(card: string, profileUrl: string, capturedAt: string): RatingScrape["reviews"][number] | null {
   const starsMatch = /aria-label="(\d(?:[.,]\d)?)\s*(?:stars?|αστέρ)/i.exec(card);
   const linkMatch = /href="([^"]*\/maps\/reviews\/[^"]*)"/.exec(card);
   return toReview(
@@ -164,19 +293,20 @@ function parseReviewCard(card: string, profileUrl: string): RatingScrape["review
       sourceUrl: linkMatch ? decodeEntities(linkMatch[1]) : "",
     },
     profileUrl,
+    capturedAt,
   );
 }
 
-function parseHtmlCapture(html: string, profileUrl: string): RatingScrape | null {
-  const [head, ...cards] = html.split(REVIEW_CARD_SPLIT);
+function parseHtmlCapture(html: string, profileUrl: string, capturedAt: string): RatingScrape | null {
+  const { head, cards } = splitReviewCards(html);
   const average = parseAverage(new RegExp(`class="[^"]*\\b${REVIEW_CLASS.average}\\b[^"]*"[^>]*>\\s*([\\d.,]+)`).exec(head)?.[1]);
   const count = parseCount(/([\d][\d.,]*)\s*(?:reviews?|κριτικές|κριτική|αξιολογήσεις)/i.exec(head)?.[1]);
   if (average === null || count === null) return null;
-  const reviews = cards.flatMap((card) => parseReviewCard(card, profileUrl) ?? []);
+  const reviews = cards.flatMap((card) => parseReviewCard(card, profileUrl, capturedAt) ?? []);
   return { average, count, reviews };
 }
 
-function parseJsonCapture(json: string, profileUrl: string): RatingScrape | null {
+function parseJsonCapture(json: string, profileUrl: string, capturedAt: string): RatingScrape | null {
   let data: { average?: unknown; count?: unknown; reviews?: unknown };
   try {
     data = JSON.parse(json);
@@ -186,7 +316,7 @@ function parseJsonCapture(json: string, profileUrl: string): RatingScrape | null
   const average = typeof data.average === "number" ? parseAverage(String(data.average)) : null;
   const count = typeof data.count === "number" && Number.isInteger(data.count) && data.count >= 0 ? data.count : null;
   if (average === null || count === null) return null;
-  const rawReviews: Record<string, unknown>[] = Array.isArray(data.reviews) ? data.reviews : [];
+  const rawReviews = Array.isArray(data.reviews) ? data.reviews.filter(isPlainObject) : [];
   const reviews = rawReviews.flatMap((raw) => {
     const review = toReview(
       {
@@ -197,6 +327,7 @@ function parseJsonCapture(json: string, profileUrl: string): RatingScrape | null
         sourceUrl: typeof raw.sourceUrl === "string" ? raw.sourceUrl : "",
       },
       profileUrl,
+      capturedAt,
     );
     return review ?? [];
   });
@@ -207,11 +338,14 @@ function parseJsonCapture(json: string, profileUrl: string): RatingScrape | null
  * Pure parser of a reviews capture (page HTML, or the hand-made JSON of `GoogleReviewsTarget`) into the
  * site's `RatingScrape`. Returns null when the capture holds no rating (a consent wall, an empty page,
  * broken JSON). Reviews with no author, no text or stars outside 1–5 are left out — the site would refuse
- * them. A review with no link of its own points at `profileUrl`.
+ * them. A review with no link of its own points at `profileUrl`. Never throws, whatever the JSON holds.
+ * Relative review dates ("2 months ago") are turned into `MM/YYYY` counted from `capturedAt` (ISO 8601, UTC).
  */
-export function parseGoogleReviews(capture: string, profileUrl: string): RatingScrape | null {
+export function parseGoogleReviews(capture: string, profileUrl: string, capturedAt: string): RatingScrape | null {
   const trimmed = capture.trim();
-  return trimmed.startsWith("{") ? parseJsonCapture(trimmed, profileUrl) : parseHtmlCapture(trimmed, profileUrl);
+  return trimmed.startsWith("{")
+    ? parseJsonCapture(trimmed, profileUrl, capturedAt)
+    : parseHtmlCapture(trimmed, profileUrl, capturedAt);
 }
 
 function requireRating(scrape: RatingScrape | null, profileUrl: string): RatingScrape {
@@ -229,7 +363,8 @@ export async function scrapeReviewsFromPage(
   guard: GotoGuard,
 ): Promise<RatingScrape> {
   await gotoGuarded(page, target.profileUrl, guard);
-  return requireRating(parseGoogleReviews(await page.content(), target.profileUrl), target.profileUrl);
+  const capturedAt = target.capturedAt ?? new Date().toISOString();
+  return requireRating(parseGoogleReviews(await page.content(), target.profileUrl, capturedAt), target.profileUrl);
 }
 
 export interface GoogleAdapter extends SourceAdapter {
@@ -321,7 +456,8 @@ export function createGoogleAdapter(options: CreateGoogleAdapterOptions): Google
     async scrapeReviews(target: GoogleReviewsTarget): Promise<RatingScrape> {
       // The manual capture is the primary path: no browser, no visit, so a tripped breaker does not matter.
       if (target.manualCapture !== undefined) {
-        return requireRating(parseGoogleReviews(target.manualCapture, target.profileUrl), target.profileUrl);
+        const capturedAt = target.capturedAt ?? new Date().toISOString();
+        return requireRating(parseGoogleReviews(target.manualCapture, target.profileUrl, capturedAt), target.profileUrl);
       }
       return withSourceSession(options.queue, session, async (context) => {
         const page = await context.newPage();
