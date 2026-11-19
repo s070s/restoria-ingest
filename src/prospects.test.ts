@@ -147,7 +147,7 @@ test("prospects and intake: a flag without its value is an error, not ignored", 
   });
 });
 
-test("intake: maps the row to the Restoria payload fields, noindex true", () => {
+test("intake --legacy: maps the row to the old intake payload fields, noindex true", () => {
   withTempDb((db, dir) => {
     const id = addDoctor(db, "Dr Example");
     upsertBusinessSource(db, { businessId: id, source: "vrisko", url: "https://vrisko.example/1" });
@@ -163,7 +163,7 @@ test("intake: maps the row to the Restoria payload fields, noindex true", () => 
     insertBusinessMedia(db, { businessId: id, source: "vrisko", kind: "photo", filePath: path.join("data", "media", "1", "a.jpg") });
 
     const outFile = path.join(dir, "out", "intake.json");
-    const outcome = intakeCommand(db, ["--id", String(id), "--out", outFile], dir);
+    const outcome = intakeCommand(db, ["--legacy", "--id", String(id), "--out", outFile], dir);
     assert.equal(outcome.ok, true);
     assert.match(outcome.lines[0], /prospect/);
     assert.equal(outcome.lines.some((line) => line.startsWith("WARNING")), false);
@@ -200,14 +200,14 @@ test("intake: warns about a missing phone and address, says client, refuses over
     const id = addDoctor(db, "No Phone", { phone: null, address: null });
     setBusinessIsClient(db, id, true);
 
-    const outcome = intakeCommand(db, ["--id", String(id)], dir);
+    const outcome = intakeCommand(db, ["--legacy", "--id", String(id)], dir);
     assert.equal(outcome.ok, true);
     assert.match(outcome.lines[0], /a client/);
     assert.ok(outcome.lines.some((line) => line.startsWith("WARNING") && line.includes("seed.contact.phone")));
     assert.ok(outcome.lines.some((line) => line.startsWith("WARNING") && line.includes("address.full")));
     assert.ok(existsSync(path.join(dir, `${id}-no-phone.json`)));
 
-    const again = intakeCommand(db, ["--id", String(id)], dir);
+    const again = intakeCommand(db, ["--legacy", "--id", String(id)], dir);
     assert.equal(again.ok, false);
     assert.match(again.lines[0], /already exists/);
 
@@ -221,14 +221,14 @@ test("intake: imports only a phone Restoria accepts; the rest goes to the notes"
     const labelled = addDoctor(db, "Labelled", { phone: "Τηλ.: 210 1234567, Κιν. 697 1234567" });
     const unreadable = addDoctor(db, "Unreadable", { phone: "καλέστε μας" });
 
-    const first = intakeCommand(db, ["--id", String(labelled), "--out", path.join(dir, "a.json")], dir);
+    const first = intakeCommand(db, ["--legacy", "--id", String(labelled), "--out", path.join(dir, "a.json")], dir);
     assert.equal(first.lines.some((line) => line.startsWith("WARNING")), false);
     const payload = JSON.parse(readFileSync(path.join(dir, "a.json"), "utf8"));
     assert.equal(payload.seed.contact.phone, "210 1234567");
     assert.match(payload.notes, /Άλλα τηλέφωνα: 697 1234567/);
     assert.match(payload.notes, /Τηλ\.: 210 1234567, Κιν\. 697 1234567/);
 
-    const second = intakeCommand(db, ["--id", String(unreadable), "--out", path.join(dir, "b.json")], dir);
+    const second = intakeCommand(db, ["--legacy", "--id", String(unreadable), "--out", path.join(dir, "b.json")], dir);
     assert.ok(second.lines.some((line) => line.startsWith("WARNING") && line.includes("καλέστε μας")));
     assert.equal(JSON.parse(readFileSync(path.join(dir, "b.json"), "utf8")).seed.contact.phone, "");
   });
@@ -241,7 +241,7 @@ test("intake: an e-mail Restoria refuses and services without a name are left ou
     upsertCatalogItem(db, { businessId: id, vertical: "doctor", slug: "a", name: "Εξέταση", source: "vrisko" });
     upsertCatalogItem(db, { businessId: id, vertical: "doctor", slug: "b", name: "  ", source: "vrisko" });
 
-    const outcome = intakeCommand(db, ["--id", String(id), "--out", path.join(dir, "m.json")], dir);
+    const outcome = intakeCommand(db, ["--legacy", "--id", String(id), "--out", path.join(dir, "m.json")], dir);
     assert.ok(outcome.lines.some((line) => line.startsWith("WARNING") && line.includes("seed.contact.email")));
     assert.ok(outcome.lines.some((line) => line.startsWith("WARNING") && line.includes("without a name")));
     const payload = JSON.parse(readFileSync(path.join(dir, "m.json"), "utf8"));

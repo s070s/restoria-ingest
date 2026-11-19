@@ -11,7 +11,7 @@
  *   npm run purge -- --business-id 12 [--dry-run] [--include-client]    (erase one business now)
  *   npm run worker -- mark-client --id 12 | --name "Dr Name" [--undo]
  *   npm run worker -- prospects [--area Ηλιούπολη] [--verdict NONE|MAYBE|ALL] [--csv list.csv]    (doctors to pitch)
- *   npm run worker -- intake --id 12 [--out file.json]    (demo-site file for Restoria's «Εισαγωγή φόρμας»)
+ *   npm run worker -- intake --id 12 [--specialty Ουρολόγος] [--out file.json] [--legacy]    (demo-site quick-start file for Restoria's «Εισαγωγή αρχείου…»; --legacy = the old intake JSON)
  *
  * Set RESTORIA_INGEST_DATA_DIR=<folder> to keep the database, media and intake files there instead of in `data/`.
  */
@@ -396,7 +396,7 @@ const URL_PRESENCE_SOURCES: readonly PresenceKey[] = ["doctoranytime", "xrysosOd
  *  placeholder link survives a merge onto the doctor example. */
 const DOCTOR_PRESENCE_KEYS = ["google", "googleMaps", "doctoranytime", "xrysosOdigos", "vrisko"] as const;
 /** Flags that must be followed by a value; a bare one is a typo, not "all areas" or "no file". */
-const VALUE_FLAGS = ["--area", "--verdict", "--csv", "--id", "--out"] as const;
+const VALUE_FLAGS = ["--area", "--verdict", "--csv", "--id", "--out", "--specialty"] as const;
 
 function prospectCells(row: ProspectRow): string[] {
   return [
@@ -573,9 +573,110 @@ export function buildIntakePayload(
   return { payload, missing };
 }
 
+/** Restoria's quick-start file (`quickstart-types.ts`: `QUICKSTART_KIND`, `TEMPLATE_VERSION`), the one format every intake writes. */
+const QUICKSTART_KIND = "restoria-quickstart";
+const QUICKSTART_TEMPLATE_VERSION = 1;
+/** The picture types the quick-start reader takes (`quickstart-read.ts`'s `IMAGE_EXTENSIONS`) and the most photos one file holds. */
+const QUICKSTART_PHOTO_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp"] as const;
+const MAX_QUICKSTART_PHOTOS = 50;
+/** `duration` of a stored service is in minutes (the doctor fixtures: 20, 30). */
+const MINUTES_WORD = "λεπτά";
+
+/** A text in both languages, as the quick-start file writes a translatable field. */
+const bilingual = (el: string, en: string | null = "") => ({ el, en: en ?? "" });
+
 /**
- * The `intake` command: writes the JSON file Restoria's «Πελάτες» → «Εισαγωγή φόρμας» accepts, from one
- * stored business (client or prospect — it says which). Refuses to overwrite. Reads only the local database.
+ * The quick-start file (`kind: "restoria-quickstart"`) for one stored business, plus what the Owner must still fill.
+ * It holds what the database knows: the name, the phone and e-mail Restoria accepts, the scraped address (as the
+ * street, because no adapter splits it), the coordinates, the listing links, the services with their texts and the
+ * photo names. The specialty is not stored anywhere: it comes from `options.specialty` or stays missing. What the
+ * quick-start format has no field for (prices, the demo note, the source links) goes into `_instructions`, which the
+ * editor never reads back.
+ */
+export function buildQuickstartIntake(
+  db: ReturnType<typeof openDatabase>,
+  business: BusinessRow,
+  options: { specialty?: string; now?: string } = {},
+): { file: Record<string, unknown>; missing: string[]; photoNames: string[] } {
+  const values: Record<string, unknown> = {};
+  const missing: string[] = [];
+
+  values["doctor.name"] = bilingual(business.name);
+  const specialty = options.specialty?.trim() ?? "";
+  if (specialty) values["doctor.specialty"] = specialty;
+  else missing.push("doctor.specialty (the database does not hold it: rerun with --specialty <Restoria's specialty, e.g. Ουρολόγος>)");
+
+  // Restoria drops an invalid optional value and refuses nothing over it, but a dropped phone leaves the site without one.
+  const { phone, others: otherPhones } = cleanScrapedPhone(business.phone);
+  if (phone) values["contact.phone"] = phone;
+  else missing.push(business.phone ? `contact.phone (the stored «${business.phone}» is not a phone number Restoria accepts)` : "contact.phone (no phone stored)");
+  const storedEmail = business.email?.trim() ?? "";
+  if (storedEmail && isRestoriaEmail(storedEmail)) values["contact.email"] = storedEmail;
+  else if (storedEmail) missing.push(`contact.email (the stored «${storedEmail}» is not an e-mail Restoria accepts; left out)`);
+
+  const scrapedAddress = business.address?.trim() ?? "";
+  if (scrapedAddress) values["contact.street"] = bilingual(scrapedAddress);
+  else missing.push("contact.street (no address stored)");
+  if (business.area) values["contact.area"] = bilingual(business.area);
+  if (business.city) values["contact.city"] = bilingual(business.city);
+  if (business.lat !== null && business.lng !== null) {
+    values["contact.lat"] = String(business.lat);
+    values["contact.lng"] = String(business.lng);
+  }
+
+  const presence = presenceFromSources(db, business.id);
+  for (const key of DOCTOR_PRESENCE_KEYS) {
+    if (presence[key]) values[`links.${key}`] = presence[key];
+  }
+
+  const catalog = listCatalogItems(db, business.id);
+  const namedItems = catalog.filter((item) => item.name.trim() !== "");
+  if (namedItems.length < catalog.length) missing.push(`services (${catalog.length - namedItems.length} service(s) without a name left out)`);
+  namedItems.forEach((item, index) => {
+    const prefix = `services.${index + 1}`;
+    values[`${prefix}.name`] = bilingual(item.name.trim(), item.name_en?.trim());
+    if (item.description) values[`${prefix}.description`] = bilingual(item.description, item.description_en);
+    if (item.duration !== null) values[`${prefix}.duration`] = `${item.duration} ${MINUTES_WORD}`;
+  });
+
+  const allPhotoNames = listBusinessMedia(db, business.id).map((media) => path.basename(media.file_path));
+  const usablePhotoNames = allPhotoNames.filter((name) => QUICKSTART_PHOTO_EXTENSIONS.some((extension) => name.toLowerCase().endsWith(extension)));
+  const photoNames = usablePhotoNames.slice(0, MAX_QUICKSTART_PHOTOS);
+  if (photoNames.length < allPhotoNames.length) missing.push(`photos (${allPhotoNames.length - photoNames.length} left out: not a JPG, PNG or WebP, or over ${MAX_QUICKSTART_PHOTOS})`);
+  photoNames.forEach((name, index) => {
+    values[`gallery.${index + 1}.photo`] = name;
+  });
+
+  const sourceUrls = listBusinessSources(db, business.id).flatMap((source) => (source.url ? [source.url] : []));
+  const prices = namedItems.flatMap((item) => {
+    const price = item.price_label ?? (item.price !== null ? String(item.price) : "");
+    return price ? [`${item.name.trim()}: ${price}`] : [];
+  });
+  const instructions = [
+    "Δοκιμαστικό (demo) site που φτιάχτηκε από δημόσιες καταχωρίσεις με το restoria-ingest. Δεν το έστειλε ο ίδιος ο γιατρός.",
+    ...(otherPhones.length ? [`Άλλα τηλέφωνα: ${otherPhones.join(", ")}.`] : []),
+    ...(business.phone && business.phone.trim() !== phone ? [`Τηλέφωνο όπως βρέθηκε: «${business.phone.trim()}».`] : []),
+    ...(prices.length ? [`Τιμές που βρέθηκαν (το αρχείο δεν έχει πεδίο τιμής): ${prices.join("; ")}.`] : []),
+    ...(sourceUrls.length ? [`Πηγές: ${sourceUrls.join(", ")}`] : []),
+    `Φτιάχτηκε στις ${options.now ?? new Date().toISOString()}.`,
+  ];
+
+  const file = {
+    _instructions: instructions,
+    kind: QUICKSTART_KIND,
+    templateVersion: QUICKSTART_TEMPLATE_VERSION,
+    locales: ["el", "en"],
+    labels: "el",
+    values,
+  };
+  return { file, missing, photoNames };
+}
+
+/**
+ * The `intake` command: writes Restoria's quick-start file for one stored business (client or prospect — it says
+ * which), the file «Εισαγωγή αρχείου…» in the editor reads with no typing afterwards. `--specialty` gives the one
+ * detail the database lacks. `--legacy` writes the old intake JSON for «Εισαγωγή φόρμας» instead. Refuses to
+ * overwrite. Reads only the local database.
  */
 export function intakeCommand(
   db: ReturnType<typeof openDatabase>,
@@ -586,20 +687,28 @@ export function intakeCommand(
   if (bareFlag) return { lines: [`${bareFlag} needs a value`], ok: false };
   const businessId = Number(parseFlag(args, "--id"));
   if (!Number.isInteger(businessId) || businessId < 1) {
-    return { lines: ["usage: npm run worker -- intake --id <businessId> [--out <file>]"], ok: false };
+    return { lines: ["usage: npm run worker -- intake --id <businessId> [--specialty <name>] [--out <file>] [--legacy]"], ok: false };
   }
   const business = getBusinessById(db, businessId);
   if (!business) return { lines: [`no business with id ${businessId}`], ok: false };
 
-  const { payload, missing } = buildIntakePayload(db, business);
+  const legacy = args.includes("--legacy");
+  const built = legacy ? buildIntakePayload(db, business) : buildQuickstartIntake(db, business, { specialty: parseFlag(args, "--specialty") });
+  const content = legacy ? (built as ReturnType<typeof buildIntakePayload>).payload : (built as ReturnType<typeof buildQuickstartIntake>).file;
   const outFile = parseFlag(args, "--out") ?? path.join(defaultOutDir, `${business.id}-${slugForFile(business.name)}.json`);
-  const problem = writeNewFile(outFile, JSON.stringify(payload, null, 2) + "\n");
+  const problem = writeNewFile(outFile, JSON.stringify(content, null, 2) + "\n");
   if (problem) return { lines: [problem], ok: false };
 
   const kind = business.is_client ? "a client" : "a prospect";
   const lines = [`#${business.id} ${business.name} (${business.area}) is ${kind}`, `wrote ${outFile}`];
-  for (const field of missing) lines.push(`WARNING: fill ${field} before importing`);
-  lines.push("street and zip are left blank (the scraped address is in address.full); fix by hand if wanted");
+  for (const field of built.missing) lines.push(`WARNING: fill ${field} before importing`);
+  if (legacy) {
+    lines.push("street and zip are left blank (the scraped address is in address.full); fix by hand if wanted");
+    return { lines, ok: true };
+  }
+  const photoNames = (built as ReturnType<typeof buildQuickstartIntake>).photoNames;
+  lines.push("the scraped address is the street: fix by hand if wanted");
+  if (photoNames.length) lines.push(`${photoNames.length} photo(s) are named in the file: pick them with it in the editor (they are in the media folder of #${business.id})`);
   return { lines, ok: true };
 }
 

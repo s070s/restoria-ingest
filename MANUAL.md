@@ -1,6 +1,6 @@
 # restoria-ingest — manual
 
-Last checked: 2026-10-30
+Last checked: 2026-11-19
 
 For the **Owner** (or a colleague) who uses the tool. This page is the everyday "how do I…". The
 [README](README.md) is the reference (setup details, data tables, how long data is kept, tests).
@@ -12,8 +12,8 @@ It finds **doctors who have no website** and collects a doctor's public facts fo
 1. It reads a doctor's public profile (Google, DoctorAnytime, Χρυσός Οδηγός, Vrisko; Instagram, Facebook and TikTok
    only add follower counts and links) and keeps what it found in a database on this PC.
 2. `prospects` lists the doctors in an area with no website: your list of people to pitch.
-3. `intake` writes a file for one of them. Restoria's Clients («Πελάτες») → Form import («Εισαγωγή φόρμας») checks it and keeps it as a
-   record; you build the demo site from that record.
+3. `intake` writes a quick-start file for one of them: the same file the editor's templates and the intake form make.
+   Restoria's «Νέος πελάτης…» → «Εισαγωγή αρχείου…» checks it and makes the hidden demo site from it.
 
 It runs only on this PC: never deployed, nothing public, no cloud. It is optional: a real client's content comes
 from the intake form, not from here. It never contacts a doctor.
@@ -126,74 +126,69 @@ Doctors you marked as clients never appear.
 ### 4. Make a demo site for one doctor
 
 **Quick checklist**
-- [ ] Run `intake --id N`
+- [ ] Run `intake --id N --specialty "Ουρολόγος"` (the doctor's specialty, as in Restoria's list)
 - [ ] Read the WARNING lines; open the file and fix what they name
 - [ ] Start the editor (`npm run editor` in the `Restoria` folder)
-- [ ] Form import («Εισαγωγή φόρμας»): upload the file, give the Folder name («Όνομα φακέλου»), Import details («Εισαγωγή στοιχείων»)
-- [ ] Check the record says Ready to build («Έτοιμο για κατασκευή»)
-- [ ] In the record's row press Create demo from the entry («Δημιουργία demo από την εγγραφή»)
-- [ ] Replace the example's doctor name, specialty, biography and mobile (and its hours if the record had none); keep the site hidden from search engines
+- [ ] «Νέος πελάτης…» → «Εισαγωγή αρχείου…»: pick the file and the photos it names, «Έλεγχος αρχείου», «Δημιουργία ιστότοπου»
+- [ ] Check the site is hidden from search engines; write what the tool could not know (biography, English texts)
 
 **4a. In PowerShell (`restoria-ingest` folder)**
 
-1. Find the doctor's **id** with `prospects` (step 3), then run (12 is the id):
+1. Find the doctor's **id** with `prospects` (step 3), then run (12 is the id; the specialty is not stored in the database,
+   so you give it):
    ```bash
-   npm run worker -- intake --id 12
+   npm run worker -- intake --id 12 --specialty "Ουρολόγος"
    ```
    You should now see:
    ```
    #12 Dr Example (Ηλιούπολη) is a prospect
    wrote C:\…\restoria-ingest\data\intake\12-dr-example.json
-   WARNING: fill seed.contact.address.full (no address stored) before importing
-   street and zip are left blank (the scraped address is in address.full); fix by hand if wanted
+   the scraped address is the street: fix by hand if wanted
    ```
    The file name is the id and the doctor's name in lower case, letters and digits only (Greek is kept). Each
-   WARNING names one fact the database did not have.
-2. For every WARNING, open the file in Notepad, find the word it names (for example `"phone"`), type the value
+   WARNING names one fact the database did not have (without `--specialty` it names `doctor.specialty`: the editor
+   refuses a file without it). `--legacy` writes the old intake JSON for «Πελάτες» → «Εισαγωγή φόρμας» instead.
+2. For every WARNING, open the file in Notepad, find the key it names (for example `"contact.phone"`), type the value
    between the quotes and save. What goes in is explained in "What goes into the file" below.
 
 > **If it goes wrong:** `no business with id 12` → the id is wrong; read it again from `prospects`. `… already
 > exists — pick another name or delete it yourself; nothing was written` → delete the old file, or add
-> `--out other.json`.
+> `--out other.json`. The editor says the specialty is not valid → write one of the names of Specialty («Ειδικότητα») in
+> «Νέος πελάτης…».
 
 **4b. In Restoria (the editor)**
 
 3. Start the editor: in PowerShell in the `Restoria` folder run `npm run editor`, then open
    `http://127.0.0.1:3200/restoria` in the browser.
    You should now see the Restoria editor.
-4. Click More («Περισσότερα») (⋯) → Clients («Πελάτες») → Form import («Εισαγωγή φόρμας»). Upload the file (or paste its text). Type the
-   Folder name («Όνομα φακέλου») the demo site will have (for example `dr-example`) and press Import details («Εισαγωγή στοιχείων»).
-   You should now see: the record in the list on that page, showing Ready to build («Έτοιμο για κατασκευή») when every fact passed
-   the check, or Details pending («Εκκρεμούν στοιχεία») with what is wrong.
-5. Make the demo site: in Restoria Clients («Πελάτες») → Form import («Εισαγωγή φόρμας»), press Create demo from the entry («Δημιουργία demo από την εγγραφή») in the
-   record's row. It makes the site from the record: the practice's name, phone, e-mail, address, map point, hours,
-   services and directory links. The doctor's name, specialty, biography and photos stay the example's until you
-   replace them (the banner lists them). It keeps the site hidden from search engines and never publishes it.
-   Restoria's `docs/EDITOR-GUIDE.md`, section "Make a demo site from an intake record", describes the button and what
-   to do if it refuses.
-6. Before you show it, check what the new site took from the doctor example: the doctor's name, specialty and
-   biography and the mobile number, and the opening hours when the record had none, are the example's until you
-   change them; profile and social links the record did not have are removed. Keep the demo hidden from search engines; the file asks
-   for that (`noindex`).
+4. Press «Νέος πελάτης…», then «Εισαγωγή αρχείου…». Pick the file, and the photos it names (they are in the `media`
+   folder under the tool's data folder) with «Φωτογραφίες», then press «Έλεγχος αρχείου».
+   You should now see: «Τι βρέθηκε» with the doctor's name, and no error.
+5. Press «Δημιουργία ιστότοπου». It makes the site from the file: the name, phone, e-mail, address, map point, services
+   with their texts, directory links and photos. It keeps the site hidden from search engines and never publishes it.
+   Nothing has to be typed: the folder name is proposed from the doctor's name.
+6. Before you show it, check what the tool could not know: the biography and the English texts are empty, and the
+   address is the scraped line as the street. Keep the demo hidden from search engines.
 
-> **If it goes wrong:** Details pending («Εκκρεμούν στοιχεία») → read what it says is wrong (usually a phone or e-mail it cannot
-> read), fix it in the file and import again with a new Folder name («Όνομα φακέλου»).
+> **If it goes wrong:** the check lists a problem with its place in the file → fix it in the file and check again.
 
 Show the demo to the doctor yourself. The tool never contacts anyone.
 
 **What goes into the file** (reference)
 
 - **Phone.** Only a number the editor accepts. A label (for example «Τηλ.:») is removed, and from several numbers
-  the first is used. The others, and the phone exactly as found, are kept in the file's notes. When no number could
-  be read, the tool prints a WARNING. Type the phone into the file (`"phone"`, for example `"210 1234567"`) before
-  importing, or into the site afterwards.
+  the first is used. The others, and the phone exactly as found, are kept in the file's `_instructions` (the editor
+  never reads them). When no number could be read, the tool prints a WARNING. Type the phone into the file
+  (`"contact.phone"`, for example `"210 1234567"`) before importing, or into the site afterwards.
 - **E-mail.** Only a single valid address goes in. Anything else (for example two addresses in one field) is left out
-  with a WARNING, and the text as found is kept in the notes.
-- **Services.** A service without a name is left out with a WARNING; the editor refuses a nameless one.
+  with a WARNING, and the text as found is kept in `_instructions`.
+- **Services.** Name, the English name and description when stored, and the duration in minutes. A service without a name
+  is left out with a WARNING. Prices have no field in the file: they are listed in `_instructions`.
 - **Links.** Only links from the directories it read (DoctorAnytime, Χρυσός Οδηγός, Vrisko, Google Maps); the rest
-  are empty.
-- **Address.** The whole address goes in as found. Street and postcode stay empty; split them on the site if you want.
-- **Not in the file at all:** the English name, opening hours and the doctor's own social pages.
+  are left out.
+- **Address.** The whole scraped address goes in as the street; the area, the city and the map point come from the record.
+- **Photos.** The JPG, PNG and WebP files the tool downloaded are named in the file (at most 50); others get a WARNING.
+- **Not in the file at all:** the biography, opening hours and the doctor's own social pages.
 - **Existing files.** The tool never overwrites a file.
 
 ### 5. When a doctor becomes a client
