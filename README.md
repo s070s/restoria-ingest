@@ -1,6 +1,6 @@
 # restoria-ingest
 
-Last checked: 2026-10-30
+Last checked: 2026-11-19
 
 **Reference for developers** (what the tool is, setup, settings, data tables, retention, tests). To use the tool day
 to day, follow [MANUAL.md](MANUAL.md): find doctors with no website, make a demo site, monthly purge, erasure
@@ -57,19 +57,24 @@ Run from the `restoria-ingest` folder. Steps, sample output and what to do when 
 | `npm run worker -- enqueue --source <name> --area <area> --name "<business>" --url <profileUrl> [--vertical doctor]` | Queue one profile. The same `--source`/`--url` (with the same name and area) while the first job is pending is a no-op that prints the existing row id. `--vertical` defaults to `doctor`. |
 | `npm run worker -- drain` | Fetch queued profiles one at a time, human-paced, until empty. Goes to the internet. Ctrl+C finishes the current job, closes the browser and the database, then exits; a second Ctrl+C quits at once. |
 | `npm run worker -- prospects [--area <area>] [--verdict NONE\|MAYBE\|ALL] [--csv <file>]` | Table (+ Excel-ready CSV) of doctors that are not clients. No `--area` = all areas. `NONE` (default) = no website, `MAYBE`, `ALL` = NONE + MAYBE + rows never checked. The CSV is UTF-8 with a BOM, formula-looking text gets a leading `'`, and an existing file is never overwritten. |
-| `npm run worker -- intake --id <id> [--out <file>]` | Writes the demo-site file for Restoria Clients («Πελάτες») → Form import («Εισαγωγή φόρμας») (default `<data>/intake/<id>-<name>.json`). Never overwrites. |
+| `npm run worker -- intake --id <id> [--specialty <name>] [--out <file>] [--legacy]` | Writes the demo-site file as Restoria's quick-start file, for «Νέος πελάτης…» → «Εισαγωγή αρχείου…» (default `<data>/intake/<id>-<name>.json`). `--specialty` is the one required fact the database lacks. `--legacy` writes the old intake JSON for Clients («Πελάτες») → Form import («Εισαγωγή φόρμας»). Never overwrites. |
 | `npm run worker -- mark-client (--id <id> \| --name "<name>") [--undo]` | Marks a business as a client (never purged). |
 | `npm run purge [-- --dry-run]` | Retention purge (below). |
 | `npm run purge -- --business-id <id> [--dry-run] [--include-client]` | Erase one business now. |
 
 `prospects` and `intake` read only the local database (no network). A value flag without its value (`--csv` at the
-end) is an error. `intake` works for any stored business (it says whether it is a client or a prospect), marks the
-site `noindex`, and warns about each required fact the database lacks. Street and zip are always left blank. Phone
-and e-mail go in only in a form Restoria's import accepts (`src/core/restoria-formats.ts` mirrors Restoria's
-`isPhoneNumber` and `EMAIL_PATTERN`): a label is dropped, the first of several numbers is used, and the stored text
-and the other numbers go to `notes`; nothing readable → empty value plus a WARNING. Nameless services are left out.
-`presence` carries every doctor key (null when unknown), so no doctor-example link survives. Restoria stores the
-import as a pipeline record; the demo site is made from it with Create demo from the entry («Δημιουργία demo από την εγγραφή») (Restoria `docs/EDITOR-GUIDE.md`, section "Make a demo site from an intake record").
+end) is an error. `intake` works for any stored business (it says whether it is a client or a prospect) and warns about
+each fact the file needs and the database lacks. The quick-start file (`buildQuickstartIntake` in `src/worker.ts`; the
+test `src/quickstart-intake.test.ts` reads it back with Restoria's own reader and checks every key against Restoria's
+field catalogue) holds the name, the phone and e-mail Restoria accepts (`src/core/restoria-formats.ts` mirrors Restoria's
+`isPhoneNumber` and `EMAIL_PATTERN`: a label is dropped, the first of several numbers is used), the scraped address as
+the street, area, city, the map point, the directory links, the services with their texts and duration, and the photo
+names (JPG, PNG, WebP). Restoria refuses a whole file when one text is longer than its catalogue's limit, so a service
+description over 300 characters is written as the service's full text (`services.N.body`), and any other over-long
+value (a name, address, area, city, or a text over the full text's 6000) is left out with a WARNING line. What the format has no field for (prices, the demo note, the source links, the other phone
+numbers) goes to `_instructions`, which the editor never reads. The site is always made hidden from search engines. The
+test needs the Restoria checkout next to this folder (`RESTORIA_DIR` names another one). Restoria makes the site with
+«Νέος πελάτης…» → «Εισαγωγή αρχείου…» (Restoria `docs/EDITOR-GUIDE.md`).
 
 ## Settings
 
