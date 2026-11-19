@@ -69,7 +69,9 @@ test `src/quickstart-intake.test.ts` reads it back with Restoria's own reader an
 field catalogue) holds the name, the phone and e-mail Restoria accepts (`src/core/restoria-formats.ts` mirrors Restoria's
 `isPhoneNumber` and `EMAIL_PATTERN`: a label is dropped, the first of several numbers is used), the scraped address as
 the street, area, city, the map point, the directory links, the services with their texts and duration, and the photo
-names (JPG, PNG, WebP). What the format has no field for (prices, the demo note, the source links, the other phone
+names (JPG, PNG, WebP). Restoria refuses a whole file when one text is longer than its catalogue's limit, so a service
+description over 300 characters is written as the service's full text (`services.N.body`), and any other over-long
+value (a name, address, area, city, or a text over the full text's 6000) is left out with a WARNING line. What the format has no field for (prices, the demo note, the source links, the other phone
 numbers) goes to `_instructions`, which the editor never reads. The site is always made hidden from search engines. The
 test needs the Restoria checkout next to this folder (`RESTORIA_DIR` names another one). Restoria makes the site with
 «Νέος πελάτης…» → «Εισαγωγή αρχείου…» (Restoria `docs/EDITOR-GUIDE.md`).

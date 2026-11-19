@@ -39,7 +39,7 @@ export interface CatalogueFacts {
   readonly kind: string;
   readonly templateVersion: number;
   readonly maxPhotos: number;
-  readonly fields: readonly { readonly key: string; readonly type: string; readonly translatable: boolean; readonly required: boolean | string }[];
+  readonly fields: readonly { readonly key: string; readonly type: string; readonly translatable: boolean; readonly required: boolean | string; readonly maxLength: number | null }[];
 }
 
 export function restoriaDir(): string {

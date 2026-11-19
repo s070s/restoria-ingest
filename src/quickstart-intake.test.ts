@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { openDatabase } from "./db/index.js";
 import { getBusinessById, insertBusinessMedia, upsertBusiness, upsertBusinessSource, upsertCatalogItem } from "./db/queries.js";
 import { runRestoriaReader } from "./restoria-reader.testkit.js";
-import { buildQuickstartIntake, intakeCommand } from "./worker.js";
+import { buildQuickstartIntake, intakeCommand, QUICKSTART_MAX_LENGTH } from "./worker.js";
 
 /** Handles stay referenced until exit: freeing a better-sqlite3 handle mid-run can crash Node 24 (see worker.test.ts). */
 const keptAlive: unknown[] = [];
@@ -121,6 +121,72 @@ test("an unreadable phone, a refused e-mail and a nameless service are left out 
     assert.ok(missing.some((line) => line.includes("info@x.gr, b@y.gr")));
     assert.ok(missing.some((line) => line.includes("without a name")));
   });
+});
+
+test("a 301-character description moves into the service's body, a 121-character service name leaves that service out with a warning, and Restoria still takes the file", () => {
+  withTempDb((db) => {
+    const id = addFullDoctor(db);
+    const longDescription = "Π".repeat(301);
+    upsertCatalogItem(db, { businessId: id, vertical: "doctor", slug: "long-description", name: "Μακρά περιγραφή", description: longDescription, source: "vrisko" });
+    upsertCatalogItem(db, { businessId: id, vertical: "doctor", slug: "long-name", name: "Ν".repeat(121), description: "Σύντομη", source: "vrisko" });
+    const { file, missing, photoNames } = buildQuickstartIntake(db, getBusinessById(db, id)!, { specialty: "Ουρολόγος" });
+    const values = file.values as Record<string, unknown>;
+    // The services are numbered in the order the database lists them: find the one that holds the long text.
+    const bodyKey = Object.keys(values).find((key) => /^services\.\d+\.body$/.test(key));
+    assert.ok(bodyKey, "the long description is in a body");
+    assert.deepEqual(values[bodyKey], { el: longDescription, en: "" });
+    assert.equal(bodyKey.replace(".body", ".description") in values, false);
+    assert.equal(JSON.stringify(values).includes("Ν".repeat(121)), false, "the 121-character name is left out");
+    assert.equal(Object.keys(values).filter((key) => key.endsWith(".name") && key.startsWith("services.")).length, 3, "the two other services and the long-description one stay");
+    assert.ok(missing.some((line) => line.includes("services") && line.includes("120")), JSON.stringify(missing));
+    const [outcome] = runRestoriaReader([{ name: "intake.json", text: JSON.stringify(file), photoNames }]).results;
+    assert.equal(outcome.refused, false, JSON.stringify(outcome.problems));
+    assert.deepEqual(outcome.problems, []);
+    assert.deepEqual(outcome.values[bodyKey], { el: longDescription, en: "" });
+  });
+});
+
+test("an over-long address, area, city or description (over the body's limit too) is left out with a warning, and Restoria takes the rest", () => {
+  withTempDb((db) => {
+    const id = upsertBusiness(db, {
+      vertical: "doctor",
+      placeId: null,
+      name: "Δρ. Τεστ",
+      nameNorm: "δρ. τεστ",
+      area: "Α".repeat(81),
+      city: "Β".repeat(81),
+      phone: "2421 555 110",
+      address: "Γ".repeat(121),
+      lat: null,
+      lng: null,
+      websiteVerdict: null,
+    });
+    upsertCatalogItem(db, { businessId: id, vertical: "doctor", slug: "huge", name: "Εξέταση", description: "Δ".repeat(QUICKSTART_MAX_LENGTH["services.*.body"] + 1), source: "vrisko" });
+    const { file, missing } = buildQuickstartIntake(db, getBusinessById(db, id)!, { specialty: "Ουρολόγος" });
+    const values = file.values as Record<string, unknown>;
+    for (const key of ["contact.street", "contact.area", "contact.city", "services.1.description", "services.1.body"]) assert.equal(key in values, false, `${key} is left out`);
+    for (const key of ["contact.street", "contact.area", "contact.city", "services.1.description"]) assert.ok(missing.some((line) => line.startsWith(key)), `a warning names ${key}`);
+    const [outcome] = runRestoriaReader([{ name: "intake.json", text: JSON.stringify(file) }]).results;
+    assert.equal(outcome.refused, false, JSON.stringify(outcome.problems));
+  });
+});
+
+test("a 121-character doctor name is left out with a warning (it is the one required text: Restoria then asks for it)", () => {
+  withTempDb((db) => {
+    const id = upsertBusiness(db, { vertical: "doctor", placeId: null, name: "Ι".repeat(121), nameNorm: "ι", area: "Κέντρο", city: "Βόλος", phone: null, address: null, lat: null, lng: null, websiteVerdict: null });
+    const { file, missing } = buildQuickstartIntake(db, getBusinessById(db, id)!, { specialty: "Ουρολόγος" });
+    assert.equal("doctor.name" in (file.values as Record<string, unknown>), false);
+    assert.ok(missing.some((line) => line.startsWith("doctor.name") && line.includes("120")), JSON.stringify(missing));
+  });
+});
+
+test("the length limits written in worker.ts are the catalogue's maxLength of the same keys", () => {
+  const { catalogue } = runRestoriaReader([], true);
+  assert.ok(catalogue);
+  const limits = new Map(catalogue.fields.map((field) => [field.key, field.maxLength]));
+  for (const [key, limit] of Object.entries(QUICKSTART_MAX_LENGTH)) {
+    assert.equal(limits.get(key), limit, key);
+  }
 });
 
 test("every key the file writes is a key of Restoria's catalogue, and kind and version are Restoria's", () => {

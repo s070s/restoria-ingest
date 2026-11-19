@@ -581,9 +581,28 @@ const QUICKSTART_PHOTO_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp"] as const;
 const MAX_QUICKSTART_PHOTOS = 50;
 /** `duration` of a stored service is in minutes (the doctor fixtures: 20, 30). */
 const MINUTES_WORD = "λεπτά";
+/**
+ * The catalogue's `maxLength` of the texts a scraped business fills (`quickstart-catalogue.ts`; a test compares them).
+ * Restoria refuses the whole file when one text is longer, so an over-long value is moved or left out here.
+ */
+export const QUICKSTART_MAX_LENGTH = {
+  "doctor.name": 120,
+  "contact.street": 120,
+  "contact.area": 80,
+  "contact.city": 80,
+  "services.*.name": 120,
+  "services.*.description": 300,
+  "services.*.body": 6000,
+} as const;
 
 /** A text in both languages, as the quick-start file writes a translatable field. */
 const bilingual = (el: string, en: string | null = "") => ({ el, en: en ?? "" });
+
+/** Whether both sides of a text are within the catalogue's limit (Restoria measures the trimmed text). */
+const fitsLimit = (text: { el: string; en: string }, limit: number): boolean => text.el.trim().length <= limit && text.en.trim().length <= limit;
+
+/** The warning line for a text that is over its limit and so left out (it goes with «fill … before importing»). */
+const tooLongNote = (key: string, limit: number): string => `${key} (a stored text is over Restoria's ${limit} characters: left out)`;
 
 /**
  * The quick-start file (`kind: "restoria-quickstart"`) for one stored business, plus what the Owner must still fill.
@@ -601,7 +620,9 @@ export function buildQuickstartIntake(
   const values: Record<string, unknown> = {};
   const missing: string[] = [];
 
-  values["doctor.name"] = bilingual(business.name);
+  const doctorName = bilingual(business.name);
+  if (fitsLimit(doctorName, QUICKSTART_MAX_LENGTH["doctor.name"])) values["doctor.name"] = doctorName;
+  else missing.push(tooLongNote("doctor.name", QUICKSTART_MAX_LENGTH["doctor.name"]));
   const specialty = options.specialty?.trim() ?? "";
   if (specialty) values["doctor.specialty"] = specialty;
   else missing.push("doctor.specialty (the database does not hold it: rerun with --specialty <Restoria's specialty, e.g. Ουρολόγος>)");
@@ -615,10 +636,14 @@ export function buildQuickstartIntake(
   else if (storedEmail) missing.push(`contact.email (the stored «${storedEmail}» is not an e-mail Restoria accepts; left out)`);
 
   const scrapedAddress = business.address?.trim() ?? "";
-  if (scrapedAddress) values["contact.street"] = bilingual(scrapedAddress);
-  else missing.push("contact.street (no address stored)");
-  if (business.area) values["contact.area"] = bilingual(business.area);
-  if (business.city) values["contact.city"] = bilingual(business.city);
+  if (!scrapedAddress) missing.push("contact.street (no address stored)");
+  else if (fitsLimit(bilingual(scrapedAddress), QUICKSTART_MAX_LENGTH["contact.street"])) values["contact.street"] = bilingual(scrapedAddress);
+  else missing.push(tooLongNote("contact.street", QUICKSTART_MAX_LENGTH["contact.street"]));
+  for (const [key, stored] of [["contact.area", business.area], ["contact.city", business.city]] as const) {
+    if (!stored) continue;
+    if (fitsLimit(bilingual(stored), QUICKSTART_MAX_LENGTH[key])) values[key] = bilingual(stored);
+    else missing.push(tooLongNote(key, QUICKSTART_MAX_LENGTH[key]));
+  }
   if (business.lat !== null && business.lng !== null) {
     values["contact.lat"] = String(business.lat);
     values["contact.lng"] = String(business.lng);
@@ -632,10 +657,22 @@ export function buildQuickstartIntake(
   const catalog = listCatalogItems(db, business.id);
   const namedItems = catalog.filter((item) => item.name.trim() !== "");
   if (namedItems.length < catalog.length) missing.push(`services (${catalog.length - namedItems.length} service(s) without a name left out)`);
-  namedItems.forEach((item, index) => {
+  // A service whose name is over the limit is left out whole (Restoria drops an item without a name anyway).
+  const fittingItems = namedItems.filter((item) => {
+    const fits = fitsLimit(bilingual(item.name.trim(), item.name_en?.trim()), QUICKSTART_MAX_LENGTH["services.*.name"]);
+    if (!fits) missing.push(`services (the service «${item.name.trim().slice(0, 30)}…» is left out: its name is over Restoria's ${QUICKSTART_MAX_LENGTH["services.*.name"]} characters)`);
+    return fits;
+  });
+  fittingItems.forEach((item, index) => {
     const prefix = `services.${index + 1}`;
     values[`${prefix}.name`] = bilingual(item.name.trim(), item.name_en?.trim());
-    if (item.description) values[`${prefix}.description`] = bilingual(item.description, item.description_en);
+    if (item.description) {
+      const description = bilingual(item.description, item.description_en);
+      // A long text of a service belongs in its full text («Αναλυτικό κείμενο»), the short description keeps nothing.
+      if (fitsLimit(description, QUICKSTART_MAX_LENGTH["services.*.description"])) values[`${prefix}.description`] = description;
+      else if (fitsLimit(description, QUICKSTART_MAX_LENGTH["services.*.body"])) values[`${prefix}.body`] = description;
+      else missing.push(tooLongNote(`${prefix}.description`, QUICKSTART_MAX_LENGTH["services.*.body"]));
+    }
     if (item.duration !== null) values[`${prefix}.duration`] = `${item.duration} ${MINUTES_WORD}`;
   });
 
