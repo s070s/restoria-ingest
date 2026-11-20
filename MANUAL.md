@@ -147,7 +147,7 @@ Doctors you marked as clients never appear.
    ```
    The file name is the id and the doctor's name in lower case, letters and digits only (Greek is kept). Each
    WARNING names one fact the database did not have (without `--specialty` it names `doctor.specialty`: the editor
-   refuses a file without it). `--legacy` writes the old intake JSON for «Πελάτες» → «Εισαγωγή φόρμας» instead.
+   refuses a file without it). `--legacy` writes the old intake JSON instead, for «Νέος ιστότοπος…» → «Από αρχείο…».
 2. For every WARNING, open the file in Notepad, find the key it names (for example `"contact.phone"`), type the value
    between the quotes and save. What goes in is explained in "What goes into the file" below.
 
