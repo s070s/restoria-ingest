@@ -712,7 +712,7 @@ export function buildQuickstartIntake(
 /**
  * The `intake` command: writes Restoria's quick-start file for one stored business (client or prospect — it says
  * which), the file «Εισαγωγή αρχείου…» in the editor reads with no typing afterwards. `--specialty` gives the one
- * detail the database lacks. `--legacy` writes the old intake JSON for «Εισαγωγή φόρμας» instead. Refuses to
+ * detail the database lacks. `--legacy` writes the old intake JSON for «Από αρχείο…» instead. Refuses to
  * overwrite. Reads only the local database.
  */
 export function intakeCommand(
