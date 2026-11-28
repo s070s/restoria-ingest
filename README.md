@@ -74,7 +74,7 @@ description over 300 characters is written as the service's full text (`services
 value (a name, address, area, city, or a text over the full text's 6000) is left out with a WARNING line. What the format has no field for (prices, the demo note, the source links, the other phone
 numbers) goes to `_instructions`, which the editor never reads. The site is always made hidden from search engines. The
 test needs the Restoria checkout next to this folder (`RESTORIA_DIR` names another one). Restoria makes the site with
-«Νέος πελάτης…» → «Εισαγωγή αρχείου…» (Restoria `docs/owner/EDITOR-GUIDE.md`).
+«Νέος πελάτης…» → «Εισαγωγή αρχείου…» (Restoria `docs/owner/EDITOR-GUIDE/`).
 
 ## Settings
 
@@ -124,7 +124,7 @@ and the image files. Those stay; only `raw_json` is emptied.
 Clients are never purged. A business is a client only when you mark it with `mark-client` (everything starts as a
 prospect). The editor's own list, Clients («Πελάτες») in Restoria, has its own button Clean up… («Εκκαθάριση…») (prospects 12 months after
 their last activity); it reminds you to run this purge too, because the two tools keep separate copies. See also
-`docs/developer/RUNBOOK.md` §2f in the `Restoria` repo.
+`docs/developer/RUNBOOK/` §2f in the `Restoria` repo.
 
 The monthly routine (suggested: the same day as Restoria's monthly backup) and the erasure steps are in the
 [manual](MANUAL.md#once-a-month-forget-old-data). The database changes of a purge are one transaction (all or
