@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { parseDoctoranytimeJsonLd } from "./doctoranytime.js";
 
 // A trimmed, real shape captured 2026-09-07 from a live doctoranytime.gr
-// profile (https://www.doctoranytime.gr/d/Ofthalmiatros/deigmatakis-giorgos).
+// profile; the name, phone, position and profile address are invented stand-ins.
 const REAL_SHAPE_JSON_LD = [
   { "@type": "BreadcrumbList", itemListElement: [] },
   {
